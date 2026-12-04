@@ -1,7 +1,7 @@
 /* ==== VERSION 2026.10.16-1 · built 2026-10-16 · linkDriveFiles keeps a row's current link while that file is still on Drive, otherwise picks the NEWEST copy (it used to pick A→Z = the oldest date, which swapped POR-32/35/37/38 back to stale PO Requests); saving a document now really replaces the earlier copy (the old-copy search used the 6-digit POR # and missed the 5-digit file names, so superseded copies piled up); 0 · Inbox reads underscore names like "signed Invoice_500495.pdf"; reminder header line only shown past the original request; autopilot reminder drafts use the ONE reminder template (same as the site's Reminder button: plain text, "*** PLEASE SIGN AND RETURN ***", "{d} days outstanding" line, Chad's signature; no PAST DUE wording, no HTML banner); Gmail auto-file labels use the Billing labels (filed → Billing/History, needs review → Billing/Customer Replies) and PO Request drafts + sent get Billing/PO Requests; a customer reply whose PDF doesn't read as our invoice but whose subject / file name names a tracker invoice goes to review instead of being skipped (51334 signed return); Morgan's AP submission emails (to accountspayableEWS, cc Chad, invoice # + PO #) auto-mark Signed invoices Paid; a PDF named/laid out as a customer PO is judged as a PO even if it quotes our invoice #, and an unknown PO says 'not on the tracker'; emails the old subject-only scanner filed are re-verified; a customer's reply to our 'SIGN, DATE, and REPLY ALL' email counts as a signed return; summary sends PO Request + Invoice PDFs separately; 6-digit invoice #s (510078) recognised; 0 · Inbox opens each PDF before filing it as a customer PO / signed invoice (POR-37 fix); Gmail auto-file opens + verifies each PDF before filing (customer POs, signed invoices); Mark PO received works on rows with no invoice # ==== */
 /*  ↑ Compare this line with the top of the file on GitHub before you paste/deploy. If they differ, you have an
     old copy. Anyone changing this file: bump CODE_VERSION + CODE_BUILT below AND this line (YYYY.MM.DD-n). */
-var CODE_VERSION='2026.12.04-1', CODE_BUILT='2026-12-04';
+var CODE_VERSION='2026.12.04-2', CODE_BUILT='2026-12-04';
 function whatVersion(){ var v='EWS_Billing_WebApp.gs version '+CODE_VERSION+' (built '+CODE_BUILT+')'; Logger.log(v); return v; }   // Run ▸ whatVersion
 
 /*************************************************************************************************
@@ -304,7 +304,7 @@ function trackStages_(sh,vals,hr,ci,recs){
   var today=isoDay_(new Date()), log=null, logFn=function(){ return log||(log=apLog_()); }, writes=[];
   recs.forEach(function(p){
     var r=p[0], x=p[1], st=stageOf_(x);
-    var curS=cS>=0?stageKey_(vals[r][cS]):'', curD=cD>=0?(isoDay_(vals[r][cD])||''):'';
+    var curS=cS>=0?stageKey_(vals[r][cS]):'', curD=cD>=0?(x.stageSince||''):'';      // x.stageSince = the sheet's DISPLAYED day
     if(curS===st && curD){ x.stage=STAGE_LABEL[st]; x.stageSince=curD; return; }
     if(!curS && st==='paid') return;                                           // closed history: nothing to track
     var since = (curS && curS!==st) ? today : (curD || isoDay_(stageSeed_(st,x,logFn)) || today);
@@ -324,7 +324,7 @@ function trackStages_(sh,vals,hr,ci,recs){
     for(var j=0;j<2;j++) if(kc[j] && String(kc[j][w.r-first][0]||'')!==w.k[j]) return; }
   if(writes.length>25){                                                        // seeding: one write per column
     var n=vals.length-hr-1, colS=[], colD=[];
-    for(var r=hr+1;r<vals.length;r++){ colS.push([cS<vals[r].length?vals[r][cS]:'']); var dv=cD<vals[r].length?vals[r][cD]:''; colD.push([dv instanceof Date?isoDay_(dv):dv]); }
+    for(var r=hr+1;r<vals.length;r++){ colS.push([cS<vals[r].length?vals[r][cS]:'']); var dv=cD<vals[r].length?vals[r][cD]:''; colD.push([dv]); }   // unchanged cells go back exactly as read
     writes.forEach(function(w){ colS[w.r-hr-1][0]=w.s; colD[w.r-hr-1][0]=w.d; });
     sh.getRange(hr+2,cS+1,n,1).setValues(colS); sh.getRange(hr+2,cD+1,n,1).setValues(colD);
   } else writes.forEach(function(w){ sh.getRange(w.r+1,cS+1).setValue(w.s); sh.getRange(w.r+1,cD+1).setValue(w.d); });
@@ -348,7 +348,7 @@ function summaryRow_(v,ci,name,rowNum,dd){ dd=dd||{};
         pdfUrl:String(g_(v,ci.invPdf)||g_(v,ci.poReqPdf)||''), poReqPdf:String(g_(v,ci.poReqPdf)||''), invPdf:String(g_(v,ci.invPdf)||''),
         poPdf:String(g_(v,ci.poPdf)||''), sgnPdf:String(g_(v,ci.sgnPdf)||''), inboxFlag:String(g_(v,ci.inbox)||''), draft:x_(g_(v,ci.draft)),
         lineItems:pk.lines, notes:(pk.notes || String(g_(v,ci.notes)||'')),
-        stage:String(g_(v,ci.stage)||''), stageSince:(ci.stageSince>=0?isoDay_(g_(v,ci.stageSince)):''),
+        stage:String(g_(v,ci.stage)||''), stageSince:(dd.stageSince||(ci.stageSince>=0?isoDay_(g_(v,ci.stageSince)):'')),   // display value: raw Date reads back a day early
         _tab:name, _row:rowNum };
 }
 /* Read ONE tracker row and return its summary record (used after a save — #8). */
@@ -365,7 +365,7 @@ function rowRecord_(tab,rowN){
 /* Dates come from what the cell DISPLAYS (e.g. "1/7/2026"), so the dashboard always shows exactly the date
    in the sheet — no time-zone conversion can shift it a day. Falls back to the raw value if the text isn't a date. */
 function dateDisplayCols_(sh,ci,nRows){ var out={};
-  ['date','paidDate','sentDate'].forEach(function(k){ if(ci[k]>=0) out[k]=sh.getRange(1,ci[k]+1,nRows,1).getDisplayValues(); }); return out; }
+  ['date','paidDate','sentDate','stageSince'].forEach(function(k){ if(ci[k]>=0) out[k]=sh.getRange(1,ci[k]+1,nRows,1).getDisplayValues(); }); return out; }
 function dispRow_(dc,r){ var o={}; Object.keys(dc).forEach(function(k){ o[k]=dispToIso_(dc[k][r]&&dc[k][r][0]); }); return o; }
 function dispToIso_(s){ s=String(s||'').trim(); var m;
   if((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);

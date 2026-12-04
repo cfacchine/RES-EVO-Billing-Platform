@@ -198,8 +198,10 @@ table.data tbody tr.is-draft>td,table.data tbody tr.is-draft:hover>td{background
 .pipe-grip{color:var(--muted,#8a978f);font-size:11px;letter-spacing:-2px;margin-right:4px;cursor:grab;user-select:none}
 .pipe-left{display:flex;align-items:center;gap:6px}
 /* --- Pipeline: days-in-current-stage counter (bottom-right of every card) --- */
-.pipe-card{position:relative} .pipe-acts{padding-right:34px;min-height:22px} .pipe-card.open{padding-bottom:30px}
-.pipe-days{position:absolute;right:8px;bottom:7px;min-width:22px;padding:2px 6px;border-radius:999px;text-align:center;font-size:12px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums;color:#c5221f;background:color-mix(in srgb,#d93025 11%,transparent);border:1px solid color-mix(in srgb,#d93025 38%,transparent);pointer-events:auto}
+.pipe-card{position:relative} .pipe-acts{padding-right:42px;min-height:30px} .pipe-card.open{padding-bottom:40px}
+.pipe-days{position:absolute;right:7px;bottom:6px;min-width:32px;padding:2px 5px 3px;border-radius:7px;display:flex;flex-direction:column;align-items:center;line-height:1;color:#c5221f;background:color-mix(in srgb,#d93025 11%,transparent);border:1px solid color-mix(in srgb,#d93025 38%,transparent)}
+.pipe-days .pd-l{font-size:8.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.85;margin-bottom:1px}
+.pipe-days .pd-n{font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
 .pipe-days.est{border-style:dashed}
 .pipe-chev{color:var(--muted-2);font-size:10px;transition:transform .15s;display:inline-block} .pipe-card.open .pipe-chev{transform:rotate(90deg)}
 .pipe-exp{margin-top:7px;border-top:1px solid var(--line-2);padding-top:2px}
@@ -1556,7 +1558,7 @@ function stageSince(x){ var st=pipeStage(x), stored=String(x.stage||"").toLowerC
   return {d:dayNum(v)||TODAY, est:true}; }
 function stageDaysBadge(x,label){ var s=stageSince(x), n=Math.max(0,Math.round((TODAY-s.d)/86400000));
   var tip=n+" day"+(n===1?"":"s")+" in "+label+" (since "+(s.d.getMonth()+1)+"/"+s.d.getDate()+"/"+String(s.d.getFullYear()).slice(2)+(s.est?", estimated from the row's dates":"")+")";
-  return '<span class="pipe-days'+(s.est?" est":"")+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'">'+n+'</span>'; }
+  return '<span class="pipe-days'+(s.est?" est":"")+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'"><span class="pd-l">days</span><span class="pd-n">'+n+'</span></span>'; }
 function renderPipeline(){
   var host=document.getElementById("pipeCols"); if(!host) return;
   var groups={}; PIPE_STAGES.forEach(function(s){groups[s.key]=[];});
@@ -1575,7 +1577,7 @@ function renderPipeline(){
       return '<div class="pipe-card'+(op?" open":"")+dcls(x)+'"'+(pk?' draggable="true" data-key="'+esc(pk)+'" data-stage="'+s.key+'" title="Drag to reorder"':'')+' onclick="togglePipe('+x.id+')"><div class="pipe-card-top"><span class="pipe-left">'+(pk?'<span class="pipe-grip" aria-hidden="true">⋮⋮</span>':'')+'<span class="pipe-chev">▶</span><span class="unitbadge u'+x.unit+'">'+x.unit+'</span></span><span class="pipe-amt">'+money(x.amount)+'</span></div>'
         +'<div class="pipe-who">'+esc(x.operator||"—")+' · '+esc(x.location||"—")+'</div>'
         +'<div class="pipe-dd"><b>'+esc(x.disc||"—")+'</b> · <span class="pipe-dd-k">DOS</span> <b>'+esc(dosText(x))+'</b></div>'
-        +'<div class="pipe-meta">'+starBtn(x)+esc(x.inv||x.poReq||"—")+' · Fleet '+esc(x.fleet||"—")+' · '+(x.age||0)+'d</div>'
+        +'<div class="pipe-meta">'+starBtn(x)+esc(x.inv||x.poReq||"—")+' · Fleet '+esc(x.fleet||"—")+'</div>'
         +(x.inboxFlag?'<div class="pipe-flag">📎 '+esc(x.inboxFlag)+'</div>':'')
         +'<div class="pipe-acts">'+acts+'</div>'
         +(op?'<div class="pipe-exp">'+expInner(x, btnOpen(x.id)+btnRem(x.id))+'</div>':'')
