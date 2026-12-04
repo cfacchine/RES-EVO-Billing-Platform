@@ -1,7 +1,7 @@
 /* ==== VERSION 2026.10.16-1 · built 2026-10-16 · linkDriveFiles keeps a row's current link while that file is still on Drive, otherwise picks the NEWEST copy (it used to pick A→Z = the oldest date, which swapped POR-32/35/37/38 back to stale PO Requests); saving a document now really replaces the earlier copy (the old-copy search used the 6-digit POR # and missed the 5-digit file names, so superseded copies piled up); 0 · Inbox reads underscore names like "signed Invoice_500495.pdf"; reminder header line only shown past the original request; autopilot reminder drafts use the ONE reminder template (same as the site's Reminder button: plain text, "*** PLEASE SIGN AND RETURN ***", "{d} days outstanding" line, Chad's signature; no PAST DUE wording, no HTML banner); Gmail auto-file labels use the Billing labels (filed → Billing/History, needs review → Billing/Customer Replies) and PO Request drafts + sent get Billing/PO Requests; a customer reply whose PDF doesn't read as our invoice but whose subject / file name names a tracker invoice goes to review instead of being skipped (51334 signed return); Morgan's AP submission emails (to accountspayableEWS, cc Chad, invoice # + PO #) auto-mark Signed invoices Paid; a PDF named/laid out as a customer PO is judged as a PO even if it quotes our invoice #, and an unknown PO says 'not on the tracker'; emails the old subject-only scanner filed are re-verified; a customer's reply to our 'SIGN, DATE, and REPLY ALL' email counts as a signed return; summary sends PO Request + Invoice PDFs separately; 6-digit invoice #s (510078) recognised; 0 · Inbox opens each PDF before filing it as a customer PO / signed invoice (POR-37 fix); Gmail auto-file opens + verifies each PDF before filing (customer POs, signed invoices); Mark PO received works on rows with no invoice # ==== */
 /*  ↑ Compare this line with the top of the file on GitHub before you paste/deploy. If they differ, you have an
     old copy. Anyone changing this file: bump CODE_VERSION + CODE_BUILT below AND this line (YYYY.MM.DD-n). */
-var CODE_VERSION='2026.12.04-5', CODE_BUILT='2026-12-04';
+var CODE_VERSION='2026.12.04-6', CODE_BUILT='2026-12-04';
 function whatVersion(){ var v='EWS_Billing_WebApp.gs version '+CODE_VERSION+' (built '+CODE_BUILT+')'; Logger.log(v); return v; }   // Run ▸ whatVersion
 
 /*************************************************************************************************
@@ -370,7 +370,7 @@ function summaryRow_(v,ci,name,rowNum,dd){ dd=dd||{};
         poPdf:String(g_(v,ci.poPdf)||''), sgnPdf:String(g_(v,ci.sgnPdf)||''), inboxFlag:String(g_(v,ci.inbox)||''), draft:x_(g_(v,ci.draft)),
         lineItems:pk.lines, notes:(pk.notes || String(g_(v,ci.notes)||'')),
         lastContact:String(g_(v,ci.lastContact)||''),
-        invThread:String(g_(v,ci.invThread)||''), remindersSent:Number(g_(v,ci.remindersSent))||0,
+        invThread:String(g_(v,ci.invThread)||''), remindersSent:countVal_(g_(v,ci.remindersSent)),
         lastReminder:(dd.lastReminder||(ci.lastReminder>=0?isoDay_(g_(v,ci.lastReminder)):'')), reminderDraft:(dd.reminderDraft||(ci.reminderDraft>=0?isoDay_(g_(v,ci.reminderDraft)):'')),
         stage:String(g_(v,ci.stage)||''), stageSince:(dd.stageSince||(ci.stageSince>=0?isoDay_(g_(v,ci.stageSince)):'')),   // display value: raw Date reads back a day early
         _tab:name, _row:rowNum };
@@ -1288,6 +1288,18 @@ function ensureTrackerCols_(X,labels){ var out={}, lc=X.sh.getLastColumn();
     out[k]=c; });
   return out; }
 var REMINDER_COLS={invThread:'Invoice Thread', lastReminder:'Last Reminder', remindersSent:'Reminders Sent', reminderDraft:'Reminder Draft'};
+/* New columns copy the date format of the column to their left, so a count of 3 in Reminders Sent showed (and read back) as
+   1/2/1900. countVal_ turns such a date back into its count; fixReminderColFormats_ keeps the count a plain number and the
+   thread id plain text (a thread id that happens to be all digits must not turn into a number or a date). */
+var REMINDER_FMT={invThread:'@', remindersSent:'0'};
+function countVal_(v){
+  if(v instanceof Date){ var d=Math.round((v.getTime()-Date.UTC(1899,11,30))/86400000); return d>0 && d<1000 ? d : 0; }   // serial day # = the count
+  var n=Number(v); return isFinite(n) && n>0 && n<1000 ? Math.round(n) : 0; }
+function fixReminderColFormats_(X,C){
+  try{ var rows=X.sh.getMaxRows()-X.hr-1; if(rows<1) return;
+    Object.keys(REMINDER_FMT).forEach(function(k){ var c=C[k]; if(c==null || c<0) return;
+      var rg=X.sh.getRange(X.hr+2,c+1,rows,1); if(rg.getCell(1,1).getNumberFormat()!==REMINDER_FMT[k]) rg.setNumberFormat(REMINDER_FMT[k]); });
+  }catch(e){} }
 
 /* Invoice mail sweep (hourly, inside scanInbox; replaces the 12/4 sent-date-only version). From your Sent mail it records, per invoice:
      Invoice Sent Date + Invoice Thread  ← the original invoice email ("review the attached invoice"), earliest wins, blank cells only
@@ -1298,6 +1310,7 @@ function stampSentDates_(preview){
   var X=trackerIndex_(); if(!X) return 'Invoice mail: Billing Tracker tab not found.';
   var cSent=col_(X.m,A.sentDate), cRem=col_(X.m,A.reminder); if(cSent<0) return 'Invoice mail: no "Invoice Sent Date" column.';
   var C=preview?{invThread:col_(X.m,A.invThread),lastReminder:col_(X.m,A.lastReminder),remindersSent:col_(X.m,A.remindersSent),reminderDraft:col_(X.m,A.reminderDraft)}:ensureTrackerCols_(X,REMINDER_COLS);
+  if(!preview) fixReminderColFormats_(X,C);
   var pr=PropertiesService.getScriptProperties(), first=!pr.getProperty('INVOICE_MAIL_BACKFILLED'), days=first?SENT_DATES.BACKFILL_DAYS:SENT_DATES.LOOKBACK_DAYS;   // own key: the 12/4 v2 sweep backfills threads + reminders once
   var me=myAddresses_(), orig={}, rems={};
   GmailApp.search('in:sent subject:invoice newer_than:'+days+'d',0,SENT_DATES.MAX_THREADS).forEach(function(th){
@@ -1317,7 +1330,7 @@ function stampSentDates_(preview){
     if(rm && C.lastReminder>=0){ var lastIso=dispToIso_(dispAt(r,C.lastReminder))||'';
       var newer=Object.keys(rm).map(function(k){ return isoDay_(rm[k]); }).filter(function(x){ return !lastIso || x>lastIso; }).sort();
       if(newer.length){ var newest=newer[newer.length-1];
-        writes.push([r,C.lastReminder,newest]); writes.push([r,C.remindersSent,(Number(cellAt(r,C.remindersSent))||0)+newer.length]);
+        writes.push([r,C.lastReminder,newest]); writes.push([r,C.remindersSent,countVal_(cellAt(r,C.remindersSent))+newer.length]);
         if(cRem>=0 && !String(cellAt(r,cRem)).trim()) writes.push([r,cRem,'X']);
         out.rem.push(n+' → '+newest+' (+'+newer.length+')'); } }
     if(C.reminderDraft>=0){ var cur=dispToIso_(dispAt(r,C.reminderDraft))||'';
@@ -1393,11 +1406,11 @@ function remindInvoice_(x,mode,why){
 }
 function markReminder_(inv,mode,tid){
   var X=trackerIndex_(); if(!X) return; var r=X.byInv[inv]; if(r==null) return;
-  var C=ensureTrackerCols_(X,REMINDER_COLS), cRem=col_(X.m,A.reminder), day=isoDay_(new Date());
+  var C=ensureTrackerCols_(X,REMINDER_COLS), cRem=col_(X.m,A.reminder), day=isoDay_(new Date()); fixReminderColFormats_(X,C);
   var cur=function(c){ var v=(c>=0 && X.vals[r])?X.vals[r][c]:''; return v==null?'':v; }, set=function(c,v){ if(c>=0) X.sh.getRange(r+1,c+1).setValue(v); };
   if(cRem>=0 && !String(cur(cRem)).trim()) set(cRem,'X');                       // card moves to Reminded
   if(tid && !String(cur(C.invThread)).trim()) set(C.invThread,tid);
-  if(mode==='send'){ set(C.lastReminder,day); set(C.remindersSent,(Number(cur(C.remindersSent))||0)+1); set(C.reminderDraft,''); }
+  if(mode==='send'){ set(C.lastReminder,day); set(C.remindersSent,countVal_(cur(C.remindersSent))+1); set(C.reminderDraft,''); }
   else set(C.reminderDraft,day);
 }
 /* Is a reminder due for x today? → null, {skip:'waiting'|'noEmail'} or {mode, why}. */
@@ -1409,7 +1422,7 @@ function reminderDue_(x,drafts,today,log){
   if(String(x.reminderSent)!=='Yes' && !x.lastReminder){ var d=dayDiff_(x.sentDate,today);
     if(d>=REMIND.FIRST_AFTER_DAYS) due={mode:REMIND.FIRST_MODE, why:'1st reminder, '+d+' days after the invoice email'}; }
   else { var lg=log&&log[inv.toLowerCase()], last=x.lastReminder || (lg?isoDay_(lg):'') || x.stageSince || x.sentDate, dl=dayDiff_(last,today);
-    if(dl>=REMIND.REPEAT_EVERY_DAYS) due={mode:REMIND.REPEAT_MODE, why:'reminder '+((Number(x.remindersSent)||1)+1)+', '+dl+' days after the last one'}; }
+    if(dl>=REMIND.REPEAT_EVERY_DAYS) due={mode:REMIND.REPEAT_MODE, why:'reminder '+((countVal_(x.remindersSent)||1)+1)+', '+dl+' days after the last one'}; }
   if(due && due.mode==='send' && REMIND.SEND_WEEKDAYS_ONLY && isWeekend_(today)) return {skip:'held'};   // weekday sends only
   return due;
 }

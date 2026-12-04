@@ -776,7 +776,7 @@ function parseNotes(n){ n=String(n||""); var fleet=""; var fm=n.match(/Fleet\s*#
 function toRows(arr){ return arr.map(function(r,ix){ var o={}; COLS.forEach(function(c,i){o[c]=r[i];}); o.amount=Number(o.amount)||0; o.id=ix;
   var p=parseNotes(o.notes); o.operator=o.operator||p.operator; o.location=o.location||p.location; o.disc=o.disc||p.disc; o.fleet=o.fleet||p.fleet; o.unit=unitFor(o);
   o.signed=yn(o.signed); o.poAssigned=yn(o.poAssigned); o.reminderSent=yn(o.reminderSent); o.paid=yn(o.paid); o.draft=yn(o.draft);
-  o.po=o.po||""; o.invoiceStatus=o.invoiceStatus||""; o.remindersSent=Number(o.remindersSent)||0; o.lineItems=Array.isArray(o.lineItems)?o.lineItems:[];
+  o.po=o.po||""; o.invoiceStatus=o.invoiceStatus||""; o.remindersSent=(function(n){ return n>0&&n<1000?Math.round(n):0; })(Number(o.remindersSent)); o.lineItems=Array.isArray(o.lineItems)?o.lineItems:[];
   o.age=Math.max(0,Math.round((TODAY-new Date(o.date+"T00:00:00"))/86400000)); o.bucket=ageBucket(o.age);
   o.sigAge = o.sentDate ? Math.max(0,Math.round((TODAY-new Date(o.sentDate+"T00:00:00"))/86400000)) : o.age;   // days since sent for signature
   return o; }); }
@@ -1681,7 +1681,7 @@ function reminderLineHtml(x,stage){
   var l=dayNum(x.lastReminder), cnt=x.remindersSent||0;
   if(!l) return '<div class="pipe-rem muted">🔔 No reminder on file as sent · next draft '+next7am()+'</div>';
   var nl=daysSince(l), lv=nl>=PIPE_REMIND.repeat?"late":(nl>=PIPE_REMIND.repeat-2?"warn":"ok");
-  return '<div class="pipe-rem" title="Last reminder went out '+mdy(l)+'. A new draft is made '+PIPE_REMIND.repeat+' days after the last one goes out.">🔔 Last reminder <span class="rd '+lv+'">'+nl+' day'+(nl===1?'':'s')+' ago</span> ('+md(l)+')'+(cnt?' · '+cnt+' sent':'')
+  return '<div class="pipe-rem" title="Last reminder went out '+mdy(l)+'. A new draft is made '+PIPE_REMIND.repeat+' days after the last one goes out.">🔔 Last reminder <span class="rd '+lv+'">'+(nl===0?'today':nl===1?'yesterday':nl+' days ago')+'</span> ('+md(l)+')'+(cnt?' · '+cnt+' sent':'')
     +' · next draft '+(nl>=PIPE_REMIND.repeat?next7am():md(addDays(l,PIPE_REMIND.repeat)))+'</div>';
 }
 function openGmailDrafts(){ window.open("https://mail.google.com/mail/"+(AUTH_EMAIL?"?authuser="+encodeURIComponent(AUTH_EMAIL):"")+"#drafts","_blank"); }
