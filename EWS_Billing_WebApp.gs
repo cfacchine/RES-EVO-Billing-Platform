@@ -1,7 +1,7 @@
 /* ==== VERSION 2026.10.16-1 · built 2026-10-16 · linkDriveFiles keeps a row's current link while that file is still on Drive, otherwise picks the NEWEST copy (it used to pick A→Z = the oldest date, which swapped POR-32/35/37/38 back to stale PO Requests); saving a document now really replaces the earlier copy (the old-copy search used the 6-digit POR # and missed the 5-digit file names, so superseded copies piled up); 0 · Inbox reads underscore names like "signed Invoice_500495.pdf"; reminder header line only shown past the original request; autopilot reminder drafts use the ONE reminder template (same as the site's Reminder button: plain text, "*** PLEASE SIGN AND RETURN ***", "{d} days outstanding" line, Chad's signature; no PAST DUE wording, no HTML banner); Gmail auto-file labels use the Billing labels (filed → Billing/History, needs review → Billing/Customer Replies) and PO Request drafts + sent get Billing/PO Requests; a customer reply whose PDF doesn't read as our invoice but whose subject / file name names a tracker invoice goes to review instead of being skipped (51334 signed return); Morgan's AP submission emails (to accountspayableEWS, cc Chad, invoice # + PO #) auto-mark Signed invoices Paid; a PDF named/laid out as a customer PO is judged as a PO even if it quotes our invoice #, and an unknown PO says 'not on the tracker'; emails the old subject-only scanner filed are re-verified; a customer's reply to our 'SIGN, DATE, and REPLY ALL' email counts as a signed return; summary sends PO Request + Invoice PDFs separately; 6-digit invoice #s (510078) recognised; 0 · Inbox opens each PDF before filing it as a customer PO / signed invoice (POR-37 fix); Gmail auto-file opens + verifies each PDF before filing (customer POs, signed invoices); Mark PO received works on rows with no invoice # ==== */
 /*  ↑ Compare this line with the top of the file on GitHub before you paste/deploy. If they differ, you have an
     old copy. Anyone changing this file: bump CODE_VERSION + CODE_BUILT below AND this line (YYYY.MM.DD-n). */
-var CODE_VERSION='2026.12.04-2', CODE_BUILT='2026-12-04';
+var CODE_VERSION='2026.12.04-3', CODE_BUILT='2026-12-04';
 function whatVersion(){ var v='EWS_Billing_WebApp.gs version '+CODE_VERSION+' (built '+CODE_BUILT+')'; Logger.log(v); return v; }   // Run ▸ whatVersion
 
 /*************************************************************************************************
@@ -93,7 +93,8 @@ var A = {
   inbox:['inbox','inbox flag','inbox status'],                    // "PO received — confirm" / "Signed — confirm"
   draft:['draft'],                                                 // ☆ dashboard star: invoice pre-built as a draft (no PO yet)
   stage:['stage'],                                                 // Pipeline column the row was last seen in (trackStages_)
-  stageSince:['stage since','in stage since']                      // ISO day the row entered that column
+  stageSince:['stage since','in stage since'],                     // ISO day the row entered that column
+  lastContact:['last contact']                                     // "✎ Note" on a Pipeline card: "YYYY-MM-DD · note" (every note also goes to the Contact Log tab)
 };
 
 /* ============================ AUTH (2026-09-26) ============================
@@ -252,7 +253,7 @@ function doPost(e){
            return json_({ok:true,row:rowN,rec:rec,_ms:TM}); }                     // #8: send back the saved row
          if(body.action==='quarantine'){ var qr=quarantinePdfs_(body.payload||{}); bustCache_(); return json_({ok:true,moved:qr.moved}); }
          if(body.action==='pipeorder'){ var okp=setPipeOrder_(body.payload||{}); if(okp) bustCache_(); return json_({ok:okp}); }
-         if(body.action==='update'){ var ok=updateRow_(body.payload||{}); if(ok) bustCache_(); TM.total=Date.now()-T0; return json_({ok:ok,_ms:TM}); }
+         if(body.action==='update'){ var pu=body.payload||{}, by=readSession_(body.session); if(by) pu.by=by.email; var ok=updateRow_(pu); if(ok) bustCache_(); TM.total=Date.now()-T0; return json_({ok:ok,_ms:TM}); }
          if(body.action==='delete'){ var dr=deleteDoc_(body.payload||{}); if(dr) bustCache_(); return json_({ok:!!dr,row:(dr||0),tab:WRITE_TAB}); }
          if(body.action==='tidy' && body.payload && body.payload.confirm==='TIDY'){ var msg=tidyBillingTracker_(false); bustCache_(); return json_({ok:true,msg:msg}); }
          return json_({error:'unknown action'}); }
@@ -301,13 +302,14 @@ function stageSeed_(st,x,logFn){
 function trackStages_(sh,vals,hr,ci,recs){
   if(!recs.length) return;
   var cS=ci.stage, cD=ci.stageSince;
-  var today=isoDay_(new Date()), log=null, logFn=function(){ return log||(log=apLog_()); }, writes=[];
+  var today=isoDay_(new Date()), log=null, logFn=function(){ return log||(log=apLog_()); }, writes=[], moves=[];
   recs.forEach(function(p){
     var r=p[0], x=p[1], st=stageOf_(x);
     var curS=cS>=0?stageKey_(vals[r][cS]):'', curD=cD>=0?(x.stageSince||''):'';      // x.stageSince = the sheet's DISPLAYED day
     if(curS===st && curD){ x.stage=STAGE_LABEL[st]; x.stageSince=curD; return; }
     if(!curS && st==='paid') return;                                           // closed history: nothing to track
     var since = (curS && curS!==st) ? today : (curD || isoDay_(stageSeed_(st,x,logFn)) || today);
+    if(curS && curS!==st) moves.push([String(x.inv||x.poReq||''), [x.operator,x.location].filter(String).join(' - '), x.unit, STAGE_LABEL[curS]||String(vals[r][cS]||''), STAGE_LABEL[st], curD, curD?dayDiff_(curD,new Date()):'']);
     x.stage=STAGE_LABEL[st]; x.stageSince=since;
     writes.push({r:r, s:STAGE_LABEL[st], d:since, k:[ci.inv>=0?String(vals[r][ci.inv]||''):'', ci.poReq>=0?String(vals[r][ci.poReq]||''):'']});
   });
@@ -328,6 +330,20 @@ function trackStages_(sh,vals,hr,ci,recs){
     writes.forEach(function(w){ colS[w.r-hr-1][0]=w.s; colD[w.r-hr-1][0]=w.d; });
     sh.getRange(hr+2,cS+1,n,1).setValues(colS); sh.getRange(hr+2,cD+1,n,1).setValues(colD);
   } else writes.forEach(function(w){ sh.getRange(w.r+1,cS+1).setValue(w.s); sh.getRange(w.r+1,cD+1).setValue(w.d); });
+  if(moves.length) try{ stageLogAppend_(sh.getParent(),moves); }catch(e){}
+}
+/* Stage Log tab (2026-12-04): one row each time a job moves column — the history the monthly turnaround report reads. */
+var STAGE_LOG_TAB='Stage Log';
+function stageLogAppend_(ss,moves){
+  var lg=ss.getSheetByName(STAGE_LOG_TAB), ts=Utilities.formatDate(new Date(),sheetTz_(),'yyyy-MM-dd HH:mm');
+  if(!lg){ lg=ss.insertSheet(STAGE_LOG_TAB); lg.getRange(1,1,1,8).setValues([['Timestamp','Invoice # / PO Request #','Job','Unit','From','To','In "From" since','Days in "From"']]); lg.setFrozenRows(1);
+    try{ lg.getRange(2,1,lg.getMaxRows()-1,1).setNumberFormat('@'); lg.getRange(2,7,lg.getMaxRows()-1,1).setNumberFormat('@'); }catch(e){} }   // keep stamps as literal text
+  lg.getRange(lg.getLastRow()+1,1,moves.length,8).setValues(moves.map(function(m){ return [ts].concat(m); }));
+}
+function stageLogRows_(){
+  var sh=SpreadsheetApp.openById(BOOK_ID).getSheetByName(STAGE_LOG_TAB); if(!sh||sh.getLastRow()<2) return [];
+  return sh.getRange(2,1,sh.getLastRow()-1,8).getDisplayValues().map(function(r){
+    return {ts:String(r[0]), key:String(r[1]), job:String(r[2]), unit:String(r[3]), from:String(r[4]), to:String(r[5]), since:String(r[6]), days:Number(r[7])||0}; });
 }
 /* One tracker row → the summary record the dashboard uses. _row/_tab let the dashboard patch a single record in place. */
 function summaryRow_(v,ci,name,rowNum,dd){ dd=dd||{};
@@ -348,6 +364,7 @@ function summaryRow_(v,ci,name,rowNum,dd){ dd=dd||{};
         pdfUrl:String(g_(v,ci.invPdf)||g_(v,ci.poReqPdf)||''), poReqPdf:String(g_(v,ci.poReqPdf)||''), invPdf:String(g_(v,ci.invPdf)||''),
         poPdf:String(g_(v,ci.poPdf)||''), sgnPdf:String(g_(v,ci.sgnPdf)||''), inboxFlag:String(g_(v,ci.inbox)||''), draft:x_(g_(v,ci.draft)),
         lineItems:pk.lines, notes:(pk.notes || String(g_(v,ci.notes)||'')),
+        lastContact:String(g_(v,ci.lastContact)||''),
         stage:String(g_(v,ci.stage)||''), stageSince:(dd.stageSince||(ci.stageSince>=0?isoDay_(g_(v,ci.stageSince)):'')),   // display value: raw Date reads back a day early
         _tab:name, _row:rowNum };
 }
@@ -695,6 +712,7 @@ function tidyBillingTracker_(preview){
 
 function updateRow_(p){
   if(p.field==='draft') return setDraft_(p);
+  if(p.field==='contact') return setContact_(p);
   if(!p.inv && !p.poReq) return false;
   var ss=SpreadsheetApp.openById(BOOK_ID);
   var isPaid=p.field==='paid';
@@ -703,6 +721,10 @@ function updateRow_(p){
   var f=(p.inv && findRowBy_(ss,A.inv,p.inv)) || (p.poReq && findRowBy_(ss,A.poReq,p.poReq)); if(!f) return false;   // rows still at "PO requested" have no Invoice # yet
   var iCol=col_(f.m,target);
   if(iCol>=0) f.sh.getRange(f.row,iCol+1).setValue(mark==='Yes'?((isPaid||p.field==='signed')?'Yes':'X'):'');   // Signed and Paid write "Yes"; x_() still reads old X cells as Yes
+  if(isPaid && mark==='Yes'){ var iPd=col_(f.m,A.paidDate);                  // Date Paid = the day it was marked paid (only if blank) — feeds Paid-this-month + turnaround
+    if(iPd>=0){ var pdc=f.sh.getRange(f.row,iPd+1); if(!String(pdc.getDisplayValue()||'').trim()) pdc.setValue(isoDay_(new Date())); } }
+  if(p.field==='poAssigned' && mark==='Yes' && p.po){ var iPo2=col_(f.m,A.po);  // PO # typed in the "Customer PO received" box → PO # column if still blank
+    if(iPo2>=0){ var pc2=f.sh.getRange(f.row,iPo2+1); if(!String(pc2.getValue()||'').trim()) pc2.setValue(String(p.po).trim().toUpperCase().replace(/^[=+\-@]+/,'').slice(0,40)); } }
   if(isPaid){ var iSt=col_(f.m,A.status);
     if(iSt>=0){ var stc=f.sh.getRange(f.row,iSt+1), cur=String(stc.getValue()||'').trim();
       if(mark==='Yes') stc.setValue('Paid');
@@ -727,6 +749,23 @@ function setDraft_(p){
   var c=col_(f.m,A.draft);
   if(c<0){ var h=hdrInfo_(f.sh); c=f.sh.getLastColumn(); f.sh.getRange(h.hr+1,c+1).setValue('Draft'); delete HDR_MEMO_[f.sh.getName()]; }
   f.sh.getRange(f.row,c+1).setValue(on?'Yes':'');
+  return true;
+}
+
+/* ✎ Note on a Pipeline card (2026-12-04): "Last Contact" column = "YYYY-MM-DD · note" (added at the end of the header the
+   first time), and every note is appended to the "Contact Log" tab with who wrote it, so nothing is lost when it's replaced. */
+var CONTACT_LOG_TAB='Contact Log';
+function setContact_(p){
+  var ss=SpreadsheetApp.openById(BOOK_ID), f=(p.inv && findRowBy_(ss,A.inv,p.inv)) || (p.poReq && findRowBy_(ss,A.poReq,p.poReq)); if(!f) return false;
+  var note=String(p.value||'').replace(/\s+/g,' ').trim().replace(/^[=+\-@]+/,'').slice(0,200); if(!note) return false;
+  var c=col_(f.m,A.lastContact);
+  if(c<0){ c=f.sh.getLastColumn(); f.sh.getRange(f.hr+1,c+1).setValue('Last Contact'); delete HDR_MEMO_[f.sh.getName()]; }
+  f.sh.getRange(f.row,c+1).setValue(isoDay_(new Date())+' · '+note);
+  try{ var lg=ss.getSheetByName(CONTACT_LOG_TAB);
+    if(!lg){ lg=ss.insertSheet(CONTACT_LOG_TAB); lg.appendRow(['Timestamp','Invoice # / PO Request #','Job','Note','By']); lg.setFrozenRows(1); }
+    var v=f.sh.getRange(f.row,1,1,f.sh.getLastColumn()).getValues()[0];
+    var job=[g_(v,col_(f.m,A.operator)),g_(v,col_(f.m,A.location))].map(String).filter(function(t){ return t.trim(); }).join(' - ');
+    lg.appendRow([Utilities.formatDate(new Date(),sheetTz_(),'yyyy-MM-dd HH:mm'), String(p.inv||p.poReq||''), job, note, String(p.by||'')]); }catch(e){}
   return true;
 }
 
@@ -947,6 +986,102 @@ function json_(o){ return ContentService.createTextOutput(JSON.stringify(o)).set
  *   set AUTOPILOT.MODE = 'send' below and it will send automatically (from your @revolution-es.com).
  *   Turn it off any time:  Run ▸ removeAutopilot.
  *************************************************************************************************/
+/* Targets per Pipeline column (Chad, 2026-12-04): [getting late, overdue] days. Keep in step with PIPE_SLA in index.html. */
+var STAGE_SLA={porequested:[5,10], poassigned:[2,4], invoiced:[5,7], reminded:[4,7], signed:[30,45]};
+/* Whole calendar days between two days in the sheet's time zone (11/4 → 12/4 = 30), same as the Pipeline cards.
+   apDays_ rounds a partial day, so after noon it reads one higher — it stays as is for the autopilot's existing timing. */
+function dayDiff_(from,to){ var a=isoDay_(from), b=isoDay_(to||new Date()); if(!a||!b) return null;
+  var ua=Date.UTC(+a.slice(0,4),+a.slice(5,7)-1,+a.slice(8,10)), ub=Date.UTC(+b.slice(0,4),+b.slice(5,7)-1,+b.slice(8,10));
+  return Math.max(0,Math.round((ub-ua)/864e5)); }
+function stageDaysNow_(x,today){ return x.stageSince ? dayDiff_(x.stageSince,today||new Date()) : null; }
+function overdueCards_(data,today){
+  return data.map(function(x){ if(String(x.paid)==='Yes') return null; var st=stageOf_(x), t=STAGE_SLA[st], d=stageDaysNow_(x,today);
+      return (t && d!=null && d>=t[1]) ? {x:x, st:st, d:d, late:t[1]} : null; })
+    .filter(Boolean).sort(function(a,b){ return b.d-a.d; });
+}
+
+/* 📞 Call tasks (2026-12-04): once a card has sat in Reminded for STAGE_SLA.reminded[1]+ days, the daily autopilot run adds
+   a Todoist task "Call <supervisor> — sign invoice #…" due today (once per invoice per stretch in Reminded).
+   Turn it on: Project Settings ▸ Script Properties ▸ add TODOIST_TOKEN = your Todoist API token
+   (Todoist ▸ Settings ▸ Integrations ▸ Developer). No token = nothing is created; Run ▸ callTasksPreview shows what would be. */
+var TODOIST_TASKS_URL='https://api.todoist.com/api/v1/tasks';
+function callTasksPreview(){ var r=callTasks_(getSummary_().rows,true); Logger.log(JSON.stringify(r,null,1)); return r; }
+function callTasks_(data,preview){
+  var today=new Date(), pr=PropertiesService.getScriptProperties(), token=String(pr.getProperty('TODOIST_TOKEN')||'').trim(), done={};
+  try{ done=JSON.parse(pr.getProperty('CALL_TASKS')||'{}')||{}; }catch(e){ done={}; }
+  var out={token:!!token, created:[], would:[], already:0, failed:[]};
+  data.forEach(function(x){
+    if(String(x.paid)==='Yes' || stageOf_(x)!=='reminded' || !x.stageSince || !x.inv) return;
+    var d=dayDiff_(x.stageSince,today); if(d<STAGE_SLA.reminded[1]) return;
+    var key=String(x.inv)+'@'+x.stageSince; if(done[key]){ out.already++; return; }
+    var who=String(x.contactName||'').trim()||'the supervisor', ph=String(x.contactPhone||'').trim();
+    var task={ content:'Call '+who+' — sign invoice #'+x.inv+' ('+x.operator+' - '+x.location+')',
+      description:[ph?('Phone: '+ph):'No phone on file', x.contactEmail?('Email: '+x.contactEmail):'',
+        'Fleet '+x.fleet+' · '+x.disc+' · $'+(Number(x.amount)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),
+        'In Reminded '+d+' days (since '+x.stageSince+'). Log the call with ✎ Note on the Pipeline card.'].filter(String).join('\n'),
+      due_string:'today', priority:4 };
+    if(preview || !token){ out.would.push(task.content+(ph?' · '+ph:'')); return; }
+    try{ var r=UrlFetchApp.fetch(TODOIST_TASKS_URL,{method:'post', contentType:'application/json', headers:{Authorization:'Bearer '+token}, payload:JSON.stringify(task), muteHttpExceptions:true});
+      if(r.getResponseCode()<300){ done[key]=isoDay_(today); out.created.push(task.content); } else out.failed.push(x.inv+' (Todoist HTTP '+r.getResponseCode()+')'); }
+    catch(e){ out.failed.push(x.inv+' ('+e+')'); }
+  });
+  if(!preview && out.created.length){ var cut=today.getTime()-120*864e5;               // remember 120 days of created tasks
+    Object.keys(done).forEach(function(k){ var t=new Date(String(done[k])+'T00:00:00').getTime(); if(!(t>=cut)) delete done[k]; });
+    pr.setProperty('CALL_TASKS',JSON.stringify(done)); }
+  return out;
+}
+
+/* 📈 Monthly turnaround report (2026-12-04): on the first autopilot run of each month, emails DIGEST_TO a summary of the
+   month before, built from the Stage Log tab (every column move since 12/4/2026) plus Date Paid.
+   Run ▸ turnaroundPreview to see this month-so-far in the log; Run ▸ turnaroundReport to email last month now. */
+function turnaroundPreview(){ var r=turnaroundReport_(true,0); Logger.log(r.subject+'\n\n'+r.body); return r.subject+'\n\n'+r.body; }
+function turnaroundReport(){ return turnaroundReport_(false,-1).subject; }
+function turnaroundReport_(preview,monthOffset){
+  var tz=sheetTz_(), now=new Date(), y=+Utilities.formatDate(now,tz,'yyyy'), m=+Utilities.formatDate(now,tz,'M')+(monthOffset||0);
+  while(m<1){ m+=12; y--; } var ym=y+'-'+('0'+m).slice(-2), label=Utilities.formatDate(new Date(y,m-1,15),tz,'MMMM yyyy');
+  var data=getSummary_().rows, byKey={}; data.forEach(function(x){ var k=String(x.inv||x.poReq||''); if(k) byKey[k]=x; if(x.poReq) byKey[String(x.poReq)]=byKey[String(x.poReq)]||x; });
+  var all=stageLogRows_(), moves=all.filter(function(r){ return r.ts.slice(0,7)===ym; });
+  var avg=function(a){ return a.length?Math.round(a.reduce(function(s,v){return s+v;},0)/a.length):0; }, money=function(n){ return '$'+Math.round(n||0).toLocaleString('en-US'); };
+  var L=['TURNAROUND — '+label.toUpperCase(), ''];
+  var paid=data.filter(function(x){ return String(x.paid)==='Yes' && (String(x.paidDate||'').slice(0,7)===ym); });
+  moves.forEach(function(mv){ if(mv.to==='Paid'){ var x=byKey[mv.key]; if(x && paid.indexOf(x)<0) paid.push(x); } });
+  L.push('Paid: '+paid.length+' invoice'+(paid.length===1?'':'s')+' · '+money(paid.reduce(function(s,x){ return s+(Number(x.amount)||0); },0)));
+  L.push('Column moves logged: '+moves.length); L.push('');
+  var per={}; moves.forEach(function(mv){ (per[mv.from]=per[mv.from]||[]).push(mv.days); });
+  L.push('Average days in each column before moving on:');
+  ['PO Requested','PO Assigned','Invoiced','Reminded','Signed'].forEach(function(c){ if(per[c]) L.push('   • '+c+': '+avg(per[c])+' days  ('+per[c].length+' job'+(per[c].length===1?'':'s')+')'); });
+  if(!moves.length) L.push('   (no moves logged yet)');
+  L.push('');
+  var sig={}; moves.filter(function(mv){ return mv.to==='Signed'; }).forEach(function(mv){      // invoice sent → signed, summed over Invoiced + Reminded
+    var tot=all.filter(function(r){ return r.key===mv.key && (r.from==='Invoiced'||r.from==='Reminded') && r.ts<=mv.ts; }).reduce(function(s,r){ return s+r.days; },0);
+    var x=byKey[mv.key]||{}, who=String(x.contactName||'').trim()||'(no supervisor)'; (sig[who]=sig[who]||[]).push(tot); });
+  L.push('Days to get a signature, by supervisor:');
+  var sk=Object.keys(sig).sort(function(a,b){ return avg(sig[b])-avg(sig[a]); });
+  sk.forEach(function(k){ L.push('   • '+k+': '+avg(sig[k])+' days avg  ('+sig[k].length+' invoice'+(sig[k].length===1?'':'s')+', slowest '+Math.max.apply(null,sig[k])+')'); });
+  if(!sk.length) L.push('   (no signatures logged yet)');
+  L.push('');
+  var cyc={}; paid.forEach(function(x){ var pd=x.paidDate||((moves.filter(function(mv){ return mv.key===String(x.inv||x.poReq) && mv.to==='Paid'; })[0]||{}).ts||'').slice(0,10);
+    if(!x.date||!pd) return; var d=dayDiff_(x.date,pd); (cyc[x.operator||'—']=cyc[x.operator||'—']||[]).push(d); });
+  L.push('PO Request → Paid, by operator (jobs paid this month):');
+  var ck=Object.keys(cyc).sort(function(a,b){ return avg(cyc[b])-avg(cyc[a]); });
+  ck.forEach(function(k){ L.push('   • '+k+': '+avg(cyc[k])+' days avg  ('+cyc[k].length+')'); });
+  if(!ck.length) L.push('   (nothing paid with a date yet)');
+  L.push('');
+  var od=overdueCards_(data,new Date());
+  L.push('Overdue right now ('+od.length+'):');
+  od.slice(0,15).forEach(function(o){ L.push('   • '+(o.x.inv||o.x.poReq)+'   '+o.x.operator+' - '+o.x.location+'   '+STAGE_LABEL[o.st]+' '+o.d+' days (overdue at '+o.late+')'); });
+  L.push(''); L.push('Stage tracking started 12/4/2026, so the first reports are thin. Every column move is in the "'+STAGE_LOG_TAB+'" tab.');
+  var subject='Billing turnaround — '+label;
+  if(!preview) GmailApp.sendEmail(AUTOPILOT.DIGEST_TO, subject, L.join('\n'), {name:'Revolution Billing Autopilot'});
+  return {subject:subject, body:L.join('\n')};
+}
+function turnaroundMonthly_(){                                              // first autopilot run of each month → last month's report
+  var pr=PropertiesService.getScriptProperties(), ym=Utilities.formatDate(new Date(),sheetTz_(),'yyyy-MM'), last=pr.getProperty('TURNAROUND_SENT');
+  if(!last){ pr.setProperty('TURNAROUND_SENT',ym); return 'turnaround: armed, first report next month'; }   // first run after deploy: don't send an empty one
+  if(last===ym) return 'turnaround: already sent for '+ym;
+  turnaroundReport_(false,-1); pr.setProperty('TURNAROUND_SENT',ym); return 'turnaround: sent';
+}
+
 var AUTOPILOT = {
   MODE: 'draft',                                 // 'draft' = create drafts to review (safe default) · 'send' = auto-send
   DIGEST_TO: 'cfacchine@revolution-es.com',      // who gets the daily AR digest
@@ -989,8 +1124,11 @@ function autopilotRun(preview){
     if(preview){ (type==='signature')?did.sig++:did.collect++; return; }
     if(apSendReminder_(x,type,em)){ (type==='signature')?did.sig++:did.collect++; apLogWrite_(key,today,type,x.inv||x.poReq); }
   });
-  if(!preview) apSendDigest_(did, escalations, agingPO, data);
-  return { mode:AUTOPILOT.MODE, preview:!!preview, signatureReminders:did.sig, collectionsReminders:did.collect, skippedRecentlyReminded:did.skipped, escalations:escalations.length, agingPORequests:agingPO.length };
+  var calls={token:false,created:[],would:[],already:0,failed:[]}; try{ calls=callTasks_(data,!!preview); }catch(e){ calls.failed.push(String(e)); }
+  var overdue=overdueCards_(data,today);
+  if(!preview){ apSendDigest_(did, escalations, agingPO, data, {overdue:overdue, calls:calls}); try{ turnaroundMonthly_(); }catch(e){} }
+  return { mode:AUTOPILOT.MODE, preview:!!preview, signatureReminders:did.sig, collectionsReminders:did.collect, skippedRecentlyReminded:did.skipped, escalations:escalations.length, agingPORequests:agingPO.length,
+    overdueInPipeline:overdue.length, callTasks:(calls.created.length||calls.would.length), callTaskList:calls.created.concat(calls.would) };
 }
 
 function apSendReminder_(x,type,em){
@@ -1026,7 +1164,7 @@ function apReminderEmail_(x,type){
 function apFetchPdf_(url){ try{ if(!url) return null; var m=String(url).match(/[-\w]{25,}/); return m?DriveApp.getFileById(m[0]).getBlob():null; }catch(e){ return null; } }
 function esc_(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
-function apSendDigest_(did, escalations, agingPO, data){
+function apSendDigest_(did, escalations, agingPO, data, extra){
   var open=data.filter(function(x){return String(x.paid)!=='Yes' && x.inv;});
   var outstanding=open.reduce(function(a,x){return a+(Number(x.amount)||0);},0);
   var L=[];
@@ -1035,6 +1173,17 @@ function apSendDigest_(did, escalations, agingPO, data){
   L.push('Reminders this run:  '+did.sig+' signature · '+did.collect+' collections'+(did.skipped?('   ('+did.skipped+' skipped — reminded within '+AUTOPILOT.REMIND_EVERY_DAYS+' days)'):''));
   L.push('Open invoices: '+open.length+'      Outstanding: $'+Math.round(outstanding).toLocaleString());
   L.push('');
+  var X=extra||{}, od=X.overdue||[], calls=X.calls;
+  if(od.length){ L.push('OVERDUE IN THE PIPELINE ('+od.length+') — past each column\'s target');
+    od.slice(0,25).forEach(function(o){ var x=o.x;
+      L.push('   • '+(x.inv||x.poReq)+'   '+x.operator+' - '+x.location+'   '+STAGE_LABEL[o.st]+' '+o.d+' days (overdue at '+o.late+')'
+        +(o.st==='reminded'?('  — call '+(x.contactName||'the supervisor')+(x.contactPhone?' '+x.contactPhone:'')):'')); });
+    L.push(''); }
+  if(calls && (calls.created.length||calls.would.length||calls.failed.length)){
+    if(calls.created.length) L.push('Todoist call tasks added: '+calls.created.length);
+    else if(calls.would.length && !calls.token) L.push('Call tasks waiting ('+calls.would.length+') — add TODOIST_TOKEN in Script Properties to have them created in Todoist.');
+    if(calls.failed.length) L.push('Call tasks that failed: '+calls.failed.join(', '));
+    L.push(''); }
   if(escalations.length){ L.push('** ESCALATE — '+escalations.length+' invoice(s) past '+AUTOPILOT.ESCALATE_DAYS+' days **');
     escalations.sort(function(a,b){return apDays_(b.date,new Date())-apDays_(a.date,new Date());}).slice(0,25).forEach(function(x){
       L.push('   • '+x.inv+'   '+x.operator+' - '+x.location+'   $'+(Number(x.amount)||0).toLocaleString()+'   ('+apDays_(x.date,new Date())+' days)'); }); L.push(''); }
@@ -1079,7 +1228,40 @@ function apDays_(d,today){ if(!d) return 0; var dd=(d instanceof Date)?d:new Dat
  *   Run ▸ installInboxScan   → every EVERY_HOURS hour(s).      Run ▸ removeInboxScan → stop.
  *************************************************************************************************/
 function inboxScanPreview(){ var r=scanInbox_(true)+'\n\n'+apPaidSafe_(true)+'\n\n'+poReqLabelSafe_(true); Logger.log(r); return r; }
-function scanInbox(){ var r=scanInbox_(false)+'\n\n'+apPaidSafe_(false)+'\n\n'+poReqLabelSafe_(false); Logger.log(r); return r; }
+function scanInbox(){ var r=scanInbox_(false)+'\n\n'+apPaidSafe_(false)+'\n\n'+poReqLabelSafe_(false)+'\n\n'+sentDateSafe_(false); Logger.log(r); return r; }
+
+/* Invoice Sent Date (2026-12-04): each hourly scanInbox run reads your Sent mail for invoice emails (an "Invoice_510088.pdf" /
+   "Invoice 510088 - ….pdf" attachment on an email that asks to "review the attached invoice") and stamps that invoice's
+   Invoice Sent Date with the day it went out — only when the cell is blank, earliest send wins. Reminder, collections and
+   statement emails are ignored. The first run looks back SENT_DATES.BACKFILL_DAYS, after that SENT_DATES.LOOKBACK_DAYS.
+   Run ▸ sentDatePreview to see what it would stamp; Run ▸ stampSentDates to do it now. */
+var SENT_DATES={ LOOKBACK_DAYS:14, BACKFILL_DAYS:120, MAX_THREADS:150 };
+function stampSentDates(){ var r=sentDateSafe_(false); Logger.log(r); return r; }
+function sentDatePreview(){ var r=sentDateSafe_(true); Logger.log(r); return r; }
+function sentDateSafe_(preview){ try{ return stampSentDates_(preview); }catch(e){ return 'Invoice Sent Date stamp failed: '+e; } }
+function sentInvoiceNumbers_(name){ var m=String(name||'').match(/invoice[\s_#-]*(\d{5,6})(?!\d)/i); return m?m[1]:''; }
+function isOriginalInvoiceEmail_(body){ body=String(body||'');
+  return /review the attached invoice/i.test(body) && !/days outstanding|PLEASE SIGN AND RETURN|PAYMENT STATUS|PO NEEDED|statement of account/i.test(body); }
+function stampSentDates_(preview){
+  var X=trackerIndex_(); if(!X) return 'Invoice Sent Date: Billing Tracker tab not found.';
+  var cSent=col_(X.m,A.sentDate); if(cSent<0) return 'Invoice Sent Date: no "Invoice Sent Date" column.';
+  var pr=PropertiesService.getScriptProperties(), first=!pr.getProperty('SENT_DATES_BACKFILLED'), days=first?SENT_DATES.BACKFILL_DAYS:SENT_DATES.LOOKBACK_DAYS;
+  var me=[String(Session.getEffectiveUser().getEmail()||'').toLowerCase()].concat((GmailApp.getAliases()||[]).map(function(a){ return String(a).toLowerCase(); })).filter(String);
+  var hits={};                                                               // invoice # → earliest Date it was sent
+  GmailApp.search('in:sent filename:pdf subject:invoice newer_than:'+days+'d',0,SENT_DATES.MAX_THREADS).forEach(function(th){
+    th.getMessages().forEach(function(msg){
+      var from=String(msg.getFrom()||'').toLowerCase(); if(me.length && !me.some(function(e){ return from.indexOf(e)>=0; })) return;
+      if(msg.isDraft && msg.isDraft()) return;
+      var nums=msg.getAttachments({includeInlineImages:false}).map(function(a){ return sentInvoiceNumbers_(a.getName()); }).filter(String); if(!nums.length) return;
+      if(!isOriginalInvoiceEmail_(msg.getPlainBody())) return;
+      var d=msg.getDate(); nums.forEach(function(n){ if(!hits[n] || d<hits[n]) hits[n]=d; }); }); });
+  var out=[];
+  Object.keys(hits).forEach(function(n){ var r=X.byInv[n]; if(r==null) return;
+    if(String(X.disp[r][cSent]||'').trim()) return;                          // already has a sent date — never overwrite
+    var iso=isoDay_(hits[n]); out.push(n+' → '+iso); if(!preview) X.sh.getRange(r+1,cSent+1).setValue(iso); });
+  if(!preview){ if(first) pr.setProperty('SENT_DATES_BACKFILLED',isoDay_(new Date())); if(out.length) bustCache_(); }
+  return 'Invoice Sent Date: '+(preview?'WOULD stamp ':'stamped ')+out.length+' invoice'+(out.length===1?'':'s')+' (looked back '+days+' days)'+(out.length?': '+out.join(', '):'')+'.';
+}
 
 /* PO Request label (2026.10.05-1): every run puts "Billing/PO Requests" on our own PO Request emails — the drafts the
    platform's Email button creates, and sent ones from the last LOOKBACK_DAYS — so they're grouped before you send them.
