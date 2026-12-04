@@ -1246,7 +1246,9 @@ function stampSentDates_(preview){
   var X=trackerIndex_(); if(!X) return 'Invoice Sent Date: Billing Tracker tab not found.';
   var cSent=col_(X.m,A.sentDate); if(cSent<0) return 'Invoice Sent Date: no "Invoice Sent Date" column.';
   var pr=PropertiesService.getScriptProperties(), first=!pr.getProperty('SENT_DATES_BACKFILLED'), days=first?SENT_DATES.BACKFILL_DAYS:SENT_DATES.LOOKBACK_DAYS;
-  var me=[String(Session.getEffectiveUser().getEmail()||'').toLowerCase()].concat((GmailApp.getAliases()||[]).map(function(a){ return String(a).toLowerCase(); })).filter(String);
+  // "From me" = this account's address + its Gmail aliases. Not Session.getEffectiveUser(): that needs a new OAuth scope, and a new
+  // scope stops the hourly scanInbox / daily autopilot triggers until someone re-authorizes in the editor.
+  var me=[String(AUTOPILOT.DIGEST_TO||'').toLowerCase()].concat((GmailApp.getAliases()||[]).map(function(a){ return String(a).toLowerCase(); })).filter(String);
   var hits={};                                                               // invoice # → earliest Date it was sent
   GmailApp.search('in:sent filename:pdf subject:invoice newer_than:'+days+'d',0,SENT_DATES.MAX_THREADS).forEach(function(th){
     th.getMessages().forEach(function(msg){
