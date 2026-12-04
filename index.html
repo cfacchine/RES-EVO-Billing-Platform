@@ -1662,6 +1662,7 @@ var PIPE_REMIND={first:7, repeat:7};
 function md(d){ return (d.getMonth()+1)+"/"+d.getDate(); }
 function addDays(d,n){ var c=new Date(d.getTime()); c.setDate(c.getDate()+n); return c; }
 function daysSince(d){ return Math.max(0,Math.round((TODAY-d)/86400000)); }
+function next7am(){ return (new Date().getHours()<7?"today":"tomorrow")+" 7 AM"; }   // the autopilot runs daily ~7 AM
 function isoToday(){ return TODAY.getFullYear()+"-"+("0"+(TODAY.getMonth()+1)).slice(-2)+"-"+("0"+TODAY.getDate()).slice(-2); }
 function reminderLineHtml(x,stage){
   if(stage!=="invoiced" && stage!=="reminded") return "";
@@ -1670,13 +1671,13 @@ function reminderLineHtml(x,stage){
   if(stage==="invoiced"){
     var s=dayNum(x.sentDate); if(!s) return '<div class="pipe-rem muted">✉ Not emailed yet · reminders start once the invoice email goes out</div>';
     var n=daysSince(s), left=PIPE_REMIND.first-n;
-    if(left<=0) return '<div class="pipe-rem due">🔔 1st reminder due · goes out on its own at the next 7 AM run</div>';
-    return '<div class="pipe-rem">🔔 1st reminder goes out on its own <b>'+md(addDays(s,PIPE_REMIND.first))+'</b> · in '+left+' day'+(left===1?'':'s')+'</div>'; }
+    if(left<=0) return '<div class="pipe-rem due" title="'+n+' days since the invoice email went out. The 1st reminder is sent automatically, as a reply in that email thread.">🔔 1st reminder goes out '+next7am()+'</div>';
+    return '<div class="pipe-rem" title="Sent automatically as a reply in the original invoice email thread, '+PIPE_REMIND.first+' days after it went out.">🔔 1st reminder goes out <b>'+md(addDays(s,PIPE_REMIND.first))+'</b> · in '+left+' day'+(left===1?'':'s')+'</div>'; }
   var l=dayNum(x.lastReminder), cnt=x.remindersSent||0;
-  if(!l) return '<div class="pipe-rem muted">🔔 No reminder on file as sent · next draft at the 7 AM run</div>';
+  if(!l) return '<div class="pipe-rem muted">🔔 No reminder on file as sent · next draft '+next7am()+'</div>';
   var nl=daysSince(l), lv=nl>=PIPE_REMIND.repeat?"late":(nl>=PIPE_REMIND.repeat-2?"warn":"ok");
   return '<div class="pipe-rem" title="Last reminder went out '+mdy(l)+'. A new draft is made '+PIPE_REMIND.repeat+' days after the last one goes out.">🔔 Last reminder <span class="rd '+lv+'">'+nl+' day'+(nl===1?'':'s')+' ago</span> ('+md(l)+')'+(cnt?' · '+cnt+' sent':'')
-    +' · '+(nl>=PIPE_REMIND.repeat?'next draft at 7 AM':'next draft '+md(addDays(l,PIPE_REMIND.repeat)))+'</div>';
+    +' · next draft '+(nl>=PIPE_REMIND.repeat?next7am():md(addDays(l,PIPE_REMIND.repeat)))+'</div>';
 }
 function openGmailDrafts(){ window.open("https://mail.google.com/mail/"+(AUTH_EMAIL?"?authuser="+encodeURIComponent(AUTH_EMAIL):"")+"#drafts","_blank"); }
 /* "Send reminder" / "Remind again": the backend makes ONE draft reply in the original invoice thread — To/Cc = the invoice
