@@ -1662,7 +1662,11 @@ var PIPE_REMIND={first:7, repeat:7};
 function md(d){ return (d.getMonth()+1)+"/"+d.getDate(); }
 function addDays(d,n){ var c=new Date(d.getTime()); c.setDate(c.getDate()+n); return c; }
 function daysSince(d){ return Math.max(0,Math.round((TODAY-d)/86400000)); }
-function next7am(){ return (new Date().getHours()<7?"today":"tomorrow")+" 7 AM"; }   // the autopilot runs daily ~7 AM
+function next7am(){ return (new Date().getHours()<7?"today":"tomorrow")+" 7 AM"; }   // the autopilot runs daily ~7 AM (drafts: any day)
+var DOW=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function weekdayOn(d){ var c=new Date(d.getTime()); while(c.getDay()===0||c.getDay()===6) c.setDate(c.getDate()+1); return c; }   // reminders SEND Mon–Fri only
+function nextSend7am(){ var n=new Date(), d=new Date(n.getFullYear(),n.getMonth(),n.getDate()); if(n.getHours()>=7) d.setDate(d.getDate()+1); d=weekdayOn(d);
+  var t=new Date(n.getFullYear(),n.getMonth(),n.getDate()), diff=Math.round((d-t)/86400000); return (diff===0?"today":diff===1?"tomorrow":DOW[d.getDay()])+" 7 AM"; }
 function isoToday(){ return TODAY.getFullYear()+"-"+("0"+(TODAY.getMonth()+1)).slice(-2)+"-"+("0"+TODAY.getDate()).slice(-2); }
 function reminderLineHtml(x,stage){
   if(stage!=="invoiced" && stage!=="reminded") return "";
@@ -1671,8 +1675,9 @@ function reminderLineHtml(x,stage){
   if(stage==="invoiced"){
     var s=dayNum(x.sentDate); if(!s) return '<div class="pipe-rem muted">✉ Not emailed yet · reminders start once the invoice email goes out</div>';
     var n=daysSince(s), left=PIPE_REMIND.first-n;
-    if(left<=0) return '<div class="pipe-rem due" title="'+n+' days since the invoice email went out. The 1st reminder is sent automatically, as a reply in that email thread.">🔔 1st reminder goes out '+next7am()+'</div>';
-    return '<div class="pipe-rem" title="Sent automatically as a reply in the original invoice email thread, '+PIPE_REMIND.first+' days after it went out.">🔔 1st reminder goes out <b>'+md(addDays(s,PIPE_REMIND.first))+'</b> · in '+left+' day'+(left===1?'':'s')+'</div>'; }
+    if(left<=0) return '<div class="pipe-rem due" title="'+n+' days since the invoice email went out. The 1st reminder is sent automatically (weekdays only), as a reply in that email thread.">🔔 1st reminder goes out '+nextSend7am()+'</div>';
+    var due=weekdayOn(addDays(s,PIPE_REMIND.first)), wait=Math.round((due-TODAY)/86400000);
+    return '<div class="pipe-rem" title="Sent automatically, weekdays only, as a reply in the original invoice email thread '+PIPE_REMIND.first+' days after it went out.">🔔 1st reminder goes out <b>'+(due.getDay()===1&&addDays(s,PIPE_REMIND.first).getDay()!==1?'Mon ':'')+md(due)+'</b> · in '+wait+' day'+(wait===1?'':'s')+'</div>'; }
   var l=dayNum(x.lastReminder), cnt=x.remindersSent||0;
   if(!l) return '<div class="pipe-rem muted">🔔 No reminder on file as sent · next draft '+next7am()+'</div>';
   var nl=daysSince(l), lv=nl>=PIPE_REMIND.repeat?"late":(nl>=PIPE_REMIND.repeat-2?"warn":"ok");

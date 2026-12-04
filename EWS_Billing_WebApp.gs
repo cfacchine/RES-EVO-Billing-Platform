@@ -1,7 +1,7 @@
 /* ==== VERSION 2026.10.16-1 · built 2026-10-16 · linkDriveFiles keeps a row's current link while that file is still on Drive, otherwise picks the NEWEST copy (it used to pick A→Z = the oldest date, which swapped POR-32/35/37/38 back to stale PO Requests); saving a document now really replaces the earlier copy (the old-copy search used the 6-digit POR # and missed the 5-digit file names, so superseded copies piled up); 0 · Inbox reads underscore names like "signed Invoice_500495.pdf"; reminder header line only shown past the original request; autopilot reminder drafts use the ONE reminder template (same as the site's Reminder button: plain text, "*** PLEASE SIGN AND RETURN ***", "{d} days outstanding" line, Chad's signature; no PAST DUE wording, no HTML banner); Gmail auto-file labels use the Billing labels (filed → Billing/History, needs review → Billing/Customer Replies) and PO Request drafts + sent get Billing/PO Requests; a customer reply whose PDF doesn't read as our invoice but whose subject / file name names a tracker invoice goes to review instead of being skipped (51334 signed return); Morgan's AP submission emails (to accountspayableEWS, cc Chad, invoice # + PO #) auto-mark Signed invoices Paid; a PDF named/laid out as a customer PO is judged as a PO even if it quotes our invoice #, and an unknown PO says 'not on the tracker'; emails the old subject-only scanner filed are re-verified; a customer's reply to our 'SIGN, DATE, and REPLY ALL' email counts as a signed return; summary sends PO Request + Invoice PDFs separately; 6-digit invoice #s (510078) recognised; 0 · Inbox opens each PDF before filing it as a customer PO / signed invoice (POR-37 fix); Gmail auto-file opens + verifies each PDF before filing (customer POs, signed invoices); Mark PO received works on rows with no invoice # ==== */
 /*  ↑ Compare this line with the top of the file on GitHub before you paste/deploy. If they differ, you have an
     old copy. Anyone changing this file: bump CODE_VERSION + CODE_BUILT below AND this line (YYYY.MM.DD-n). */
-var CODE_VERSION='2026.12.04-4', CODE_BUILT='2026-12-04';
+var CODE_VERSION='2026.12.04-5', CODE_BUILT='2026-12-04';
 function whatVersion(){ var v='EWS_Billing_WebApp.gs version '+CODE_VERSION+' (built '+CODE_BUILT+')'; Logger.log(v); return v; }   // Run ▸ whatVersion
 
 /*************************************************************************************************
@@ -1118,7 +1118,7 @@ function autopilotRun(preview){
   var em = preview ? null : getEmails_();                        // CC lists from the Email Lists tab (once per run)
   var did={sig:0,collect:0,skipped:0}, escalations=[], agingPO=[];
   var drafts=null; try{ drafts=pendingReminderDrafts_(); }catch(e){ drafts=null; }
-  var rem={sent:[],drafted:[],waiting:[],noEmail:[],failed:[],would:[]};
+  var rem={sent:[],drafted:[],waiting:[],noEmail:[],failed:[],would:[],held:[]};
   data.forEach(function(x){
     if(String(x.paid)==='Yes') return;
     var age=apDays_(x.date,today);
@@ -1144,7 +1144,7 @@ function autopilotRun(preview){
   if(!preview){ apSendDigest_(did, escalations, agingPO, data, {overdue:overdue, calls:calls, rem:rem}); try{ turnaroundMonthly_(); }catch(e){} }
   return { mode:AUTOPILOT.MODE, preview:!!preview, signatureReminders:did.sig, collectionsReminders:did.collect, skippedRecentlyReminded:did.skipped, escalations:escalations.length, agingPORequests:agingPO.length,
     overdueInPipeline:overdue.length, callTasks:(calls.created.length||calls.would.length), callTaskList:calls.created.concat(calls.would),
-    reminders:{would:rem.would, sent:rem.sent.map(function(x){return x.inv;}), drafted:rem.drafted.map(function(x){return x.inv;}), waitingInDrafts:rem.waiting.map(function(x){return x.inv;}), failed:rem.failed} };
+    reminders:{would:rem.would, sent:rem.sent.map(function(x){return x.inv;}), drafted:rem.drafted.map(function(x){return x.inv;}), waitingInDrafts:rem.waiting.map(function(x){return x.inv;}), heldForWeekday:rem.held.map(function(x){return x.inv;}), failed:rem.failed} };
 }
 
 function apSendReminder_(x,type,em){
@@ -1192,7 +1192,8 @@ function apSendDigest_(did, escalations, agingPO, data, extra){
   var X=extra||{}, od=X.overdue||[], calls=X.calls, R=X.rem;
   if(R){ var one=function(x,tail){ return '   • '+x.inv+'   '+x.operator+' - '+x.location+(tail?'   '+tail:''); };
     var lost=R.noEmail.filter(function(x){ return apDays_(x.date,new Date())>=REMIND.FIRST_AFTER_DAYS; });
-    if(R.sent.length||R.drafted.length||R.waiting.length||R.failed.length||lost.length){ L.push('REMINDERS — replies in the original invoice email thread');
+    if(R.sent.length||R.drafted.length||R.waiting.length||R.failed.length||lost.length||(R.held||[]).length){ L.push('REMINDERS — replies in the original invoice email thread');
+      if((R.held||[]).length){ L.push('  Due, held for Monday (reminders only send on weekdays):'); R.held.forEach(function(x){ L.push(one(x,'')); }); }
       if(R.sent.length){ L.push('  Sent (1st reminder):'); R.sent.forEach(function(x){ L.push(one(x,'to '+(x.contactName||'the supervisor'))); }); }
       if(R.drafted.length){ L.push('  Drafted — review and send from Gmail ▸ Drafts:'); R.drafted.forEach(function(x){ L.push(one(x,'')); }); }
       if(R.waiting.length){ L.push('  Still waiting in Gmail ▸ Drafts (not sent yet):'); R.waiting.forEach(function(x){ L.push(one(x,'')); }); }
@@ -1297,7 +1298,7 @@ function stampSentDates_(preview){
   var X=trackerIndex_(); if(!X) return 'Invoice mail: Billing Tracker tab not found.';
   var cSent=col_(X.m,A.sentDate), cRem=col_(X.m,A.reminder); if(cSent<0) return 'Invoice mail: no "Invoice Sent Date" column.';
   var C=preview?{invThread:col_(X.m,A.invThread),lastReminder:col_(X.m,A.lastReminder),remindersSent:col_(X.m,A.remindersSent),reminderDraft:col_(X.m,A.reminderDraft)}:ensureTrackerCols_(X,REMINDER_COLS);
-  var pr=PropertiesService.getScriptProperties(), first=!pr.getProperty('SENT_DATES_BACKFILLED'), days=first?SENT_DATES.BACKFILL_DAYS:SENT_DATES.LOOKBACK_DAYS;
+  var pr=PropertiesService.getScriptProperties(), first=!pr.getProperty('INVOICE_MAIL_BACKFILLED'), days=first?SENT_DATES.BACKFILL_DAYS:SENT_DATES.LOOKBACK_DAYS;   // own key: the 12/4 v2 sweep backfills threads + reminders once
   var me=myAddresses_(), orig={}, rems={};
   GmailApp.search('in:sent subject:invoice newer_than:'+days+'d',0,SENT_DATES.MAX_THREADS).forEach(function(th){
     th.getMessages().forEach(function(msg){
@@ -1323,7 +1324,7 @@ function stampSentDates_(preview){
       if(dr && cur!==dr.day){ writes.push([r,C.reminderDraft,dr.day]); out.draft.push(n+' waiting'); }
       else if(!dr && cur){ writes.push([r,C.reminderDraft,'']); out.draft.push(n+' cleared'); } } });
   if(!preview){ writes.forEach(function(w){ X.sh.getRange(w[0]+1,w[1]+1).setValue(w[2]); });
-    if(first) pr.setProperty('SENT_DATES_BACKFILLED',isoDay_(new Date())); if(writes.length) bustCache_(); }
+    if(first) pr.setProperty('INVOICE_MAIL_BACKFILLED',isoDay_(new Date())); if(writes.length) bustCache_(); }
   var verb=preview?'WOULD ':'';
   return 'Invoice mail (looked back '+days+' days): '+verb+'sent dates '+out.sent.length+(out.sent.length?' ['+out.sent.join(', ')+']':'')
     +' · threads '+out.thread.length+' · reminders '+out.rem.length+(out.rem.length?' ['+out.rem.join(', ')+']':'')
@@ -1337,7 +1338,10 @@ function stampSentDates_(preview){
    own sent email it puts you in To, and editing the draft afterwards can unhook it from the thread.
    Schedule (daily autopilot): 1st reminder FIRST_AFTER_DAYS after the invoice email went out (FIRST_MODE),
    then a new draft REPEAT_EVERY_DAYS after the last reminder actually went out — never while one is still waiting in Drafts. */
-var REMIND={ FIRST_AFTER_DAYS:7, REPEAT_EVERY_DAYS:7, FIRST_MODE:'send', REPEAT_MODE:'draft', REATTACH:true };
+var REMIND={ FIRST_AFTER_DAYS:7, REPEAT_EVERY_DAYS:7, FIRST_MODE:'send', REPEAT_MODE:'draft', REATTACH:true, SEND_WEEKDAYS_ONLY:true };
+/* Chad 2026-12-04: reminders in the original invoice thread may be SENT without review (an exception to his draft-only rule),
+   on weekdays only. A send that comes due on Saturday/Sunday waits for Monday's run. Drafts can be made any day. */
+function isWeekend_(d){ var iso=isoDay_(d||new Date()); var dow=new Date(Date.UTC(+iso.slice(0,4),+iso.slice(5,7)-1,+iso.slice(8,10))).getUTCDay(); return dow===0||dow===6; }
 var GMAIL_API='https://gmail.googleapis.com';
 function gmailApiCheck(){ var r=UrlFetchApp.fetch(GMAIL_API+'/gmail/v1/users/me/profile',{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true});
   var msg='Gmail API '+r.getResponseCode()+': '+String(r.getContentText()).slice(0,300); Logger.log(msg); return msg; }
@@ -1401,10 +1405,13 @@ function reminderDue_(x,drafts,today,log){
   var inv=String(x.inv||'');
   if(drafts ? drafts[inv] : x.reminderDraft) return {skip:'waiting'};
   if(!x.sentDate) return {skip:'noEmail'};
+  var due=null;
   if(String(x.reminderSent)!=='Yes' && !x.lastReminder){ var d=dayDiff_(x.sentDate,today);
-    return d>=REMIND.FIRST_AFTER_DAYS ? {mode:REMIND.FIRST_MODE, why:'1st reminder, '+d+' days after the invoice email'} : null; }
-  var lg=log&&log[inv.toLowerCase()], last=x.lastReminder || (lg?isoDay_(lg):'') || x.stageSince || x.sentDate, dl=dayDiff_(last,today);
-  return dl>=REMIND.REPEAT_EVERY_DAYS ? {mode:REMIND.REPEAT_MODE, why:'reminder '+((Number(x.remindersSent)||1)+1)+', '+dl+' days after the last one'} : null;
+    if(d>=REMIND.FIRST_AFTER_DAYS) due={mode:REMIND.FIRST_MODE, why:'1st reminder, '+d+' days after the invoice email'}; }
+  else { var lg=log&&log[inv.toLowerCase()], last=x.lastReminder || (lg?isoDay_(lg):'') || x.stageSince || x.sentDate, dl=dayDiff_(last,today);
+    if(dl>=REMIND.REPEAT_EVERY_DAYS) due={mode:REMIND.REPEAT_MODE, why:'reminder '+((Number(x.remindersSent)||1)+1)+', '+dl+' days after the last one'}; }
+  if(due && due.mode==='send' && REMIND.SEND_WEEKDAYS_ONLY && isWeekend_(today)) return {skip:'held'};   // weekday sends only
+  return due;
 }
 /* "Send reminder" / "Remind again" on the site → one draft in the original thread (never sent from here). */
 function remindAction_(p){
