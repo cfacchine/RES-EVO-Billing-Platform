@@ -199,10 +199,44 @@ table.data tbody tr.is-draft>td,table.data tbody tr.is-draft:hover>td{background
 .pipe-left{display:flex;align-items:center;gap:6px}
 /* --- Pipeline: days-in-current-stage counter (bottom-right of every card) --- */
 .pipe-card{position:relative} .pipe-acts{padding-right:42px;min-height:30px} .pipe-card.open{padding-bottom:40px}
-.pipe-days{position:absolute;right:7px;bottom:6px;min-width:32px;padding:2px 5px 3px;border-radius:7px;display:flex;flex-direction:column;align-items:center;line-height:1;color:#c5221f;background:color-mix(in srgb,#d93025 11%,transparent);border:1px solid color-mix(in srgb,#d93025 38%,transparent)}
+.pipe-days{position:absolute;right:7px;bottom:6px;min-width:32px;padding:2px 5px 3px;border-radius:7px;display:flex;flex-direction:column;align-items:center;line-height:1;color:var(--muted);background:var(--card-2);border:1px solid var(--line)}
+.pipe-days.lvl-warn{color:#9a5b00;background:color-mix(in srgb,#f0a020 17%,transparent);border-color:color-mix(in srgb,#d98a00 55%,transparent)}
+.pipe-days.lvl-late{color:#c5221f;background:color-mix(in srgb,#d93025 11%,transparent);border-color:color-mix(in srgb,#d93025 40%,transparent)}
 .pipe-days .pd-l{font-size:8.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.85;margin-bottom:1px}
 .pipe-days .pd-n{font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
 .pipe-days.est{border-style:dashed}
+/* --- Pipeline 2026-12-04b: column ages, filters, Paid this month, contact notes, call cue, PO-received flow --- */
+.pipe-age{font-size:10.5px;color:var(--muted);margin-top:3px} .pipe-age b{color:var(--text);font-variant-numeric:tabular-nums} .pipe-age .od{color:#c5221f;font-weight:700}
+.pipe-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 12px}
+.pipe-tools .seg button{padding:5px 11px;font-size:12px}
+.pipe-tools select{font:inherit;font-size:12.5px;font-weight:600;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:170px}
+.pipe-tools .pt-lab{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted-2)}
+.pipe-tools .pt-clear{font-size:12px;font-weight:700;color:var(--green-deep);cursor:pointer;background:none;border:0;padding:4px 2px}
+.pipe-tools .pt-note{font-size:11.5px;color:var(--muted)}
+.pipe-legend{display:inline-flex;gap:10px;align-items:center;font-size:11px;color:var(--muted);margin-left:auto;cursor:help}
+.pipe-legend span{display:inline-flex;align-items:center;gap:4px} .pipe-legend i{display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid}
+.pipe-legend .lg-ok{background:var(--card-2);border-color:var(--line)} .pipe-legend .lg-warn{background:color-mix(in srgb,#f0a020 17%,transparent);border-color:color-mix(in srgb,#d98a00 55%,transparent)} .pipe-legend .lg-late{background:color-mix(in srgb,#d93025 11%,transparent);border-color:color-mix(in srgb,#d93025 40%,transparent)}
+.pipe-notelink{color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap} .pipe-notelink:hover{color:var(--green-deep);text-decoration:underline}
+.pipe-note{font-size:11px;line-height:1.35;color:var(--text);background:var(--card-2);border:1px solid var(--line-2);border-radius:6px;padding:3px 7px;margin:0 0 7px} .pipe-note .k{color:var(--muted);font-weight:700}
+.pipe-call{font-size:11px;font-weight:700;line-height:1.35;color:#c5221f;background:color-mix(in srgb,#d93025 8%,transparent);border:1px solid color-mix(in srgb,#d93025 30%,transparent);border-radius:6px;padding:3px 7px;margin:0 0 7px} .pipe-call a{color:inherit}
+.pipe-noteform{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 7px} .pipe-noteform input{flex:1 1 100%;min-width:0;font:inherit;font-size:12px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text)} .pipe-noteform input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 2px color-mix(in srgb,var(--green) 18%,transparent)}
+.pipe-paidm{padding:2px 2px 4px}
+.pipe-paidm .pm-row{display:grid;grid-template-columns:auto 1fr auto;column-gap:6px;font-size:11.5px;padding:5px 2px;border-bottom:1px dashed var(--line-2)}
+.pipe-paidm .pm-inv{font-weight:700;font-variant-numeric:tabular-nums} .pipe-paidm .pm-who{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pipe-paidm .pm-amt{font-weight:700;text-align:right;font-variant-numeric:tabular-nums} .pipe-paidm .pm-d{grid-column:1 / -1;font-size:10.5px;color:var(--muted-2)}
+.pipe-paidm .pm-more,.pipe-paidm .pm-prev{font-size:11px;color:var(--muted);padding:6px 2px 0} .pipe-paidm .pm-none{font-size:11.5px;color:var(--muted);text-align:center;padding:14px 4px}
+.pipe-paidm .pm-hint{font-size:10.5px;line-height:1.4;color:var(--muted-2);padding:8px 2px 0}
+.porec{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.4);color:#22302a}
+.porec-bar{height:6px;background:linear-gradient(90deg,#1a7a3e,#2e9e4f)} .porec-in{padding:22px 24px 18px}
+.porec-t{font-family:"Archivo",sans-serif;font-weight:800;font-size:19px;color:#0f5b2c;margin-bottom:6px}
+.porec-job{font-size:13px;line-height:1.5;color:#3a473f;background:#f3f7f4;border:1px solid #dfe8e2;border-radius:9px;padding:9px 12px;margin-bottom:14px}
+.porec-l{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#657069;margin-bottom:5px} .porec-l span{text-transform:none;letter-spacing:0;font-weight:600;color:#1a7a3e;margin-left:6px}
+.porec input{width:100%;box-sizing:border-box;font:600 15px/1.3 "IBM Plex Mono",monospace;padding:9px 11px;border:1.5px solid #cbd5d0;border-radius:9px;color:#141715}
+.porec input:focus{outline:none;border-color:#1a7a3e;box-shadow:0 0 0 3px rgba(26,122,62,.15)}
+.porec-steps{margin:14px 0 6px;padding-left:20px;font-size:13px;line-height:1.65;color:#3a473f}
+.porec-safe{font-size:12px;font-weight:700;color:#1a7a3e;margin:2px 0 14px}
+.porec-btns{display:flex;flex-wrap:wrap;gap:8px}
+.porec-go{background:#1a7a3e;color:#fff;border:0;border-radius:9px;padding:10px 16px;font:800 13.5px "Archivo",sans-serif;cursor:pointer} .porec-go:hover{background:#0f5b2c}
+.porec-alt{background:#fff;color:#3a473f;border:1px solid #cbd5d0;border-radius:9px;padding:10px 14px;font:700 13px "Archivo",sans-serif;cursor:pointer}
 .pipe-chev{color:var(--muted-2);font-size:10px;transition:transform .15s;display:inline-block} .pipe-card.open .pipe-chev{transform:rotate(90deg)}
 .pipe-exp{margin-top:7px;border-top:1px solid var(--line-2);padding-top:2px}
 .pipe-exp .exp-inner{padding:8px 0 2px;gap:12px}
@@ -511,6 +545,7 @@ table.data tbody tr.is-draft>td,table.data tbody tr.is-draft:hover>td{background
   </style>
   <section class="view" id="view-pipeline">
     <div class="section-head"><div><div class="eyebrow">Workflow</div><h2 style="display:flex;align-items:center;flex-wrap:wrap">Pipeline<span class="draft-key" title="Items with no customer PO can be starred as drafts — click ☆ on a row to mark one"><span class="dk-star">★</span>Invoice Drafts</span></h2><div class="sub">Every open item by stage, oldest first — each card shows the one next step, click it to advance. <b>Drag a card</b> (⋮⋮) to reorder its column; the order is shared with everyone. Shows all open work regardless of the period filter.</div></div></div>
+    <div class="pipe-tools" id="pipeTools"></div>
     <div class="pipe-board"><div class="pipe-cols" id="pipeCols"></div></div>
   </section>
 
@@ -701,7 +736,7 @@ const SAMPLE = [
   ["50425","2026-02-24",1462.50,"No","","No","","EQT - Big 177 - Roustabout - Fleet # 13"],
   ["50426","2026-02-26",6050.00,"Yes","","No","","EQT - Teamwork - Rig Down - Fleet # 13"]
 ];
-const COLS = ["inv","date","amount","signed","poReq","poAssigned","reminderSent","notes","paid","po","invoiceStatus","lineItems","unit","operator","location","disc","fleet","contactName","contactEmail","contactPhone","paidDate","sentDate","pdfUrl","poPdf","sgnPdf","start","end","draft","poReqPdf","invPdf","stage","stageSince"];
+const COLS = ["inv","date","amount","signed","poReq","poAssigned","reminderSent","notes","paid","po","invoiceStatus","lineItems","unit","operator","location","disc","fleet","contactName","contactEmail","contactPhone","paidDate","sentDate","pdfUrl","poPdf","sgnPdf","start","end","draft","poReqPdf","invPdf","stage","stageSince","lastContact"];
 const TODAY = (function(){ var d=new Date(); d.setHours(0,0,0,0); return d; })();   // live "today" (local midnight): Days Outstanding = today − Invoice Date (from the Billing Tracker)
 const REMIND_DAYS = 7;   // remind on invoices still open this many days after being sent for signature
 let DATA = { rows: [] };
@@ -1503,8 +1538,8 @@ function pipeStage(x){
 }
 function pipeActions(x){
   var id=x.id, s=pipeStage(x), b=[];
-  if(s==="porequested"){ b.push(["Add PO & invoice","openRecord("+id+")",1]); b.push(["Mark PO received","editRow("+id+",'poAssigned','Yes')",0]); }
-  else if(s==="poassigned"){ b.push(["Generate invoice","openRecord("+id+")",1]); }
+  if(s==="porequested"){ b.push(["Add PO & invoice","openRecord("+id+")",1]); b.push(["Mark PO received","poReceived("+id+")",0]); }
+  else if(s==="poassigned"){ b.push(["Build invoice + draft","poReceived("+id+")",1]); }
   else if(s==="invoiced"){ b.push(["Mark signed","editRow("+id+",'signed','Yes')",1]); b.push(["Send reminder","reminder("+id+")",0]); }
   else if(s==="reminded"){ b.push(["Mark signed","editRow("+id+",'signed','Yes')",1]); b.push(["Remind again","reminder("+id+")",0]); }
   else if(s==="signed"){ b.push(["Mark paid","editRow("+id+",'paid','Yes')",1]); }
@@ -1556,36 +1591,154 @@ function stageSince(x){ var st=pipeStage(x), stored=String(x.stage||"").toLowerC
   if(stored && stored!==st) return {d:TODAY, est:false};
   var v = st==="paid" ? (x.paidDate||x.sentDate||x.date) : (st==="invoiced"||st==="reminded"||st==="signed") ? (x.sentDate||x.date) : x.date;
   return {d:dayNum(v)||TODAY, est:true}; }
-function stageDaysBadge(x,label){ var s=stageSince(x), n=Math.max(0,Math.round((TODAY-s.d)/86400000));
-  var tip=n+" day"+(n===1?"":"s")+" in "+label+" (since "+(s.d.getMonth()+1)+"/"+s.d.getDate()+"/"+String(s.d.getFullYear()).slice(2)+(s.est?", estimated from the row's dates":"")+")";
-  return '<span class="pipe-days'+(s.est?" est":"")+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'"><span class="pd-l">days</span><span class="pd-n">'+n+'</span></span>'; }
+/* Targets per column (Chad, 2026-12-04): [getting late, overdue] in days. Keep in step with STAGE_SLA in EWS_Billing_WebApp.gs. */
+var PIPE_SLA={porequested:[5,10], poassigned:[2,4], invoiced:[5,7], reminded:[4,7], signed:[30,45]};
+var CALL_AFTER_DAYS=PIPE_SLA.reminded[1];   // this long in Reminded → "Call …" on the card (the backend adds a Todoist task)
+var MONTH_NAMES=["January","February","March","April","May","June","July","August","September","October","November","December"];
+function stageDays(x){ return Math.max(0,Math.round((TODAY-stageSince(x).d)/86400000)); }
+function slaLevel(stage,n){ var t=PIPE_SLA[stage]; if(!t) return ""; return n>=t[1]?"late":(n>=t[0]?"warn":"ok"); }
+function mdy(d){ return (d.getMonth()+1)+"/"+d.getDate()+"/"+String(d.getFullYear()).slice(2); }
+function stageDaysBadge(x,label,stage){ var s=stageSince(x), n=Math.max(0,Math.round((TODAY-s.d)/86400000)), lv=slaLevel(stage,n), t=PIPE_SLA[stage];
+  var tip=n+" day"+(n===1?"":"s")+" in "+label+" (since "+mdy(s.d)+(s.est?", estimated from the row's dates":"")+")"+(t?" · target under "+t[0]+" days, overdue at "+t[1]:"");
+  return '<span class="pipe-days'+(lv?" lvl-"+lv:"")+(s.est?" est":"")+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'"><span class="pd-l">days</span><span class="pd-n">'+n+'</span></span>'; }
+
+/* ---- Filters + sort (kept in this browser). Dragging is off while a filter or the days sort is on, so a saved order never drops hidden cards. ---- */
+var PIPE_F=(function(){ try{ return JSON.parse(localStorage.getItem("revo-pipefilter")||"{}")||{}; }catch(e){ return {}; } })();
+function setPipeF(k,v){ if(v) PIPE_F[k]=v; else delete PIPE_F[k]; try{ localStorage.setItem("revo-pipefilter",JSON.stringify(PIPE_F)); }catch(e){} renderPipeline(); }
+function clearPipeF(){ PIPE_F={}; try{ localStorage.removeItem("revo-pipefilter"); }catch(e){} renderPipeline(); }
+function pipeFiltered(){ return !!(PIPE_F.unit||PIPE_F.op||PIPE_F.fleet); }
+function pipeMatch(x){ return (!PIPE_F.unit||String(x.unit)===PIPE_F.unit) && (!PIPE_F.op||String(x.operator||"")===PIPE_F.op) && (!PIPE_F.fleet||String(x.fleet||"")===PIPE_F.fleet); }
+function renderPipeTools(openRows){
+  var el=document.getElementById("pipeTools"); if(!el) return;
+  var uniq=function(f){ var m={}; openRows.forEach(function(x){ var v=String(f(x)||"").trim(); if(v) m[v]=1; }); return Object.keys(m); };
+  var ops=uniq(function(x){return x.operator;}).sort(), fleets=uniq(function(x){return x.fleet;}).sort(function(a,b){ return ((parseFloat(a)||1e9)-(parseFloat(b)||1e9))||a.localeCompare(b); });
+  if(PIPE_F.op&&ops.indexOf(PIPE_F.op)<0) ops.push(PIPE_F.op); if(PIPE_F.fleet&&fleets.indexOf(PIPE_F.fleet)<0) fleets.push(PIPE_F.fleet);
+  var seg=function(k,opts){ return '<div class="seg">'+opts.map(function(o){ return '<button class="'+((PIPE_F[k]||"")===o[0]?"on":"")+'" onclick="setPipeF(\''+k+'\',\''+o[0]+'\')">'+o[1]+'</button>'; }).join("")+'</div>'; };
+  var sel=function(k,label,list){ return '<select aria-label="'+label+'" onchange="setPipeF(\''+k+'\',this.value)"><option value="">'+label+'</option>'+list.map(function(v){ return '<option value="'+esc(v)+'"'+(PIPE_F[k]===v?" selected":"")+'>'+esc(k==="fleet"?"Fleet "+v:v)+'</option>'; }).join("")+'</select>'; };
+  var lg=PIPE_STAGES.filter(function(st){ return PIPE_SLA[st.key]; }).map(function(st){ return st.label+": on target under "+PIPE_SLA[st.key][0]+" days, overdue at "+PIPE_SLA[st.key][1]; }).join("\n");
+  el.innerHTML='<span class="pt-lab">Show</span>'+seg("unit",[["","All"],["755","755"],["765","765"]])+sel("op","All operators",ops)+sel("fleet","All fleets",fleets)
+    +'<span class="pt-lab">Sort</span>'+seg("sort",[["","Your order"],["days","Most days first"]])
+    +((pipeFiltered()||PIPE_F.sort)?'<button class="pt-clear" onclick="clearPipeF()">Clear</button><span class="pt-note">Drag is off while filtered or sorted</span>':'')
+    +'<span class="pipe-legend" title="'+esc(lg)+'"><span class="pt-lab">Days</span><span><i class="lg-ok"></i>on target</span><span><i class="lg-warn"></i>getting late</span><span><i class="lg-late"></i>overdue</span></span>';
+}
+
+/* ---- Paid column = this month. Paid day = Date Paid, else the day the card moved to Paid (Stage Since). ---- */
+function paidOn(x){ return dayNum(x.paidDate) || (String(x.stage||"").toLowerCase().replace(/[^a-z]/g,"")==="paid" ? dayNum(x.stageSince) : null); }
+function paidColHtml(s,rows){
+  var y=TODAY.getFullYear(), m=TODAY.getMonth(), py=m?y:y-1, pm=m?m-1:11;
+  var inMonth=function(x,yy,mm){ var d=paidOn(x); return !!d && d.getFullYear()===yy && d.getMonth()===mm; };
+  var cur=rows.filter(function(x){ return inMonth(x,y,m); }).sort(function(a,b){ return paidOn(b)-paidOn(a); }), prev=rows.filter(function(x){ return inMonth(x,py,pm); });
+  var sum=function(a){ return a.reduce(function(t,x){ return t+(x.amount||0); },0); };
+  var head='<div class="pipe-h" style="border-top:3px solid '+s.c+'"><div class="pipe-t" style="color:'+s.c+'">'+s.label+'</div><div class="pipe-s">'+MONTH_NAMES[m]+' so far</div><div class="pipe-n"><b>'+cur.length+'</b> · '+money0(sum(cur))+'</div></div>';
+  var list=cur.slice(0,8).map(function(x){ var d=paidOn(x); return '<div class="pm-row"><span class="pm-inv">'+esc(x.inv||x.poReq||"—")+'</span><span class="pm-who">'+esc((x.operator||"—")+" · "+(x.location||""))+'</span><span class="pm-amt">'+money0(x.amount)+'</span><span class="pm-d">Paid '+(d.getMonth()+1)+'/'+d.getDate()+'</span></div>'; }).join("")
+    +(cur.length>8?'<div class="pm-more">+'+(cur.length-8)+' more</div>':'');
+  var anyDated=(DATA.rows||[]).some(function(x){ return x.paid==="Yes" && paidOn(x); });
+  var body='<div class="pipe-paidm">'+(cur.length?list:'<div class="pm-none">Nothing paid yet in '+MONTH_NAMES[m]+'</div>')
+    +(prev.length?'<div class="pm-prev">'+MONTH_NAMES[pm]+': <b>'+prev.length+'</b> · '+money0(sum(prev))+'</div>':'')
+    +(anyDated?'':'<div class="pm-hint">Paid dates are recorded from now on, when you click Mark paid or Morgan’s AP email marks an invoice paid.</div>')+'</div>';
+  return '<div class="pipe-col">'+head+'<div class="pipe-body" data-stage="paid">'+body+'</div></div>';
+}
+
+/* ---- Contact notes ("✎ Note" on a card → Last Contact on the sheet + a Contact Log row) and the call cue ---- */
+var noteOpen={};
+function contactDay(x){ var m=String(x.lastContact||"").match(/^(\d{4}-\d{2}-\d{2})/); return m?dayNum(m[1]):null; }
+function lastContactHtml(x){ var v=String(x.lastContact||"").trim(); if(!v) return "";
+  var d=contactDay(x), t=v.replace(/^\d{4}-\d{2}-\d{2}\s*·\s*/,"");
+  return '<div class="pipe-note" title="Last contact'+(d?" "+mdy(d):"")+'"><span class="k">📞 '+(d?(d.getMonth()+1)+"/"+d.getDate():"")+'</span> '+esc(t)+'</div>'; }
+function callCueHtml(x,stage,n){ if(stage!=="reminded"||n<CALL_AFTER_DAYS) return "";
+  var cd=contactDay(x); if(cd && Math.round((TODAY-cd)/86400000)<=2) return "";      // called in the last 2 days → no nag
+  var f=fleetRec(x.fleet)||{}, name=x.contactName||f.name||"the supervisor", ph=String(x.contactPhone||f.phone||"").trim();
+  return '<div class="pipe-call" title="'+n+' days in Reminded. A call usually gets it signed within a day.">📞 Call '+esc(name)+(ph?' · <a href="tel:'+esc(ph.replace(/[^\d+]/g,""))+'" onclick="event.stopPropagation()">'+esc(ph)+'</a>':' · no phone on file')+'</div>'; }
+function noteFormHtml(x){ return '<div class="pipe-noteform" onclick="event.stopPropagation()"><input id="pnote-'+x.id+'" maxlength="200" placeholder="e.g. Called Ryan, signing today" onkeydown="if(event.key===\'Enter\'){saveNote('+x.id+')}else if(event.key===\'Escape\'){closeNote('+x.id+')}"><button class="pipe-btn primary" onclick="saveNote('+x.id+')">Save</button><button class="pipe-btn" onclick="closeNote('+x.id+')">Cancel</button></div>'; }
+function openNote(id){ noteOpen={}; noteOpen[id]=1; renderPipeline(); setTimeout(function(){ var i=document.getElementById("pnote-"+id); if(i) i.focus(); },30); }
+function closeNote(id){ delete noteOpen[id]; renderPipeline(); }
+function saveNote(id){
+  var x=DATA.rows.find(function(r){ return r.id===id; }), i=document.getElementById("pnote-"+id); if(!x||!i) return;
+  var t=String(i.value||"").replace(/\s+/g," ").trim(); if(!t){ closeNote(id); return; }
+  var iso=TODAY.getFullYear()+"-"+("0"+(TODAY.getMonth()+1)).slice(-2)+"-"+("0"+TODAY.getDate()).slice(-2);
+  x.lastContact=iso+" · "+t; delete noteOpen[id]; renderPipeline(); toast("Note saved on "+(x.inv?"#"+x.inv:x.poReq));
+  if(LIVE&&CONFIG.EXEC_URL) postToSheet({action:"update",payload:{inv:x.inv,poReq:x.poReq,field:"contact",value:t}})
+    .then(function(j){ if(j&&j.ok===false) throw 0; }).catch(function(){ toast("Couldn’t save the note to the sheet","warn"); });
+}
+
 function renderPipeline(){
   var host=document.getElementById("pipeCols"); if(!host) return;
+  var all=DATA.rows||[]; renderPipeTools(all.filter(function(x){ return pipeStage(x)!=="paid"; }));
+  var byDays=PIPE_F.sort==="days", dragOn=!byDays && !pipeFiltered();
   var groups={}; PIPE_STAGES.forEach(function(s){groups[s.key]=[];});
-  (DATA.rows||[]).forEach(function(x){ (groups[pipeStage(x)] || (groups[pipeStage(x)]=[])).push(x); });
-  Object.keys(groups).forEach(function(k){ groups[k].sort(function(a,b){return (b.age||0)-(a.age||0);}); groups[k]=applyPipeOrder(k,groups[k]); });
+  all.forEach(function(x){ if(!pipeMatch(x)) return; var st=pipeStage(x); (groups[st] || (groups[st]=[])).push(x); });
+  Object.keys(groups).forEach(function(k){ if(k==="paid") return;
+    if(byDays) groups[k].sort(function(a,b){ return (stageDays(b)-stageDays(a)) || ((b.age||0)-(a.age||0)); });
+    else { groups[k].sort(function(a,b){return (b.age||0)-(a.age||0);}); groups[k]=applyPipeOrder(k,groups[k]); } });
   initPipeDnD(host);
   host.innerHTML=PIPE_STAGES.map(function(s){
-    var list=groups[s.key]||[], tot=list.reduce(function(a,x){return a+x.amount;},0);
-    var head='<div class="pipe-h" style="border-top:3px solid '+s.c+'"><div class="pipe-t" style="color:'+s.c+'">'+s.label+'</div><div class="pipe-s">'+s.sub+'</div><div class="pipe-n"><b>'+list.length+'</b> · '+money0(tot)+((PIPE_ORDER[s.key]&&PIPE_ORDER[s.key].length&&s.key!=="paid")?'<a href="#" class="pipe-reset" title="Forget the custom order for this column" onclick="resetPipeOrder(\''+s.key+'\');return false;">↺ Reset order</a>':'')+'</div></div>';
+    if(s.key==="paid") return paidColHtml(s,groups.paid||[]);
+    var list=groups[s.key]||[], tot=list.reduce(function(a,x){return a+x.amount;},0), dd=list.map(stageDays);
+    var od=dd.filter(function(n){ return slaLevel(s.key,n)==="late"; }).length;
+    var ages=list.length?'<div class="pipe-age">avg <b>'+Math.round(dd.reduce(function(a,n){return a+n;},0)/dd.length)+'d</b> · oldest <b>'+Math.max.apply(null,dd)+'d</b>'+(od?' · <span class="od">'+od+' overdue</span>':'')+'</div>':'';
+    var head='<div class="pipe-h" style="border-top:3px solid '+s.c+'"><div class="pipe-t" style="color:'+s.c+'">'+s.label+'</div><div class="pipe-s">'+s.sub+'</div><div class="pipe-n"><b>'+list.length+'</b> · '+money0(tot)+((dragOn&&PIPE_ORDER[s.key]&&PIPE_ORDER[s.key].length)?'<a href="#" class="pipe-reset" title="Forget the custom order for this column" onclick="resetPipeOrder(\''+s.key+'\');return false;">↺ Reset order</a>':'')+'</div>'+ages+'</div>';
     var body;
-    if(s.key==="paid"){ body='<div class="pipe-paid"><b>'+list.length+'</b> invoices<br><b>'+money0(tot)+'</b> collected</div>'; }
-    else if(!list.length){ body='<div class="pipe-empty">Nothing here</div>'; }
-    else body=list.map(function(x){ var op=pipeOpen[x.id];
+    if(!list.length){ body='<div class="pipe-empty">'+(pipeFiltered()?'Nothing matches the filter':'Nothing here')+'</div>'; }
+    else body=list.map(function(x){ var op=pipeOpen[x.id], n=stageDays(x);
       var acts=pipeActions(x).map(function(a){return '<button class="pipe-btn'+(a[2]?" primary":"")+'" onclick="event.stopPropagation();'+a[1]+'">'+esc(a[0])+'</button>';}).join("");
-      var pk=pipeKey(x);
+      var pk=dragOn?pipeKey(x):"";
       return '<div class="pipe-card'+(op?" open":"")+dcls(x)+'"'+(pk?' draggable="true" data-key="'+esc(pk)+'" data-stage="'+s.key+'" title="Drag to reorder"':'')+' onclick="togglePipe('+x.id+')"><div class="pipe-card-top"><span class="pipe-left">'+(pk?'<span class="pipe-grip" aria-hidden="true">⋮⋮</span>':'')+'<span class="pipe-chev">▶</span><span class="unitbadge u'+x.unit+'">'+x.unit+'</span></span><span class="pipe-amt">'+money(x.amount)+'</span></div>'
         +'<div class="pipe-who">'+esc(x.operator||"—")+' · '+esc(x.location||"—")+'</div>'
         +'<div class="pipe-dd"><b>'+esc(x.disc||"—")+'</b> · <span class="pipe-dd-k">DOS</span> <b>'+esc(dosText(x))+'</b></div>'
-        +'<div class="pipe-meta">'+starBtn(x)+esc(x.inv||x.poReq||"—")+' · Fleet '+esc(x.fleet||"—")+'</div>'
+        +'<div class="pipe-meta">'+starBtn(x)+esc(x.inv||x.poReq||"—")+' · Fleet '+esc(x.fleet||"—")+' · <a href="#" class="pipe-notelink" title="Log a call or note on this job" onclick="event.stopPropagation();openNote('+x.id+');return false;">✎ Note</a></div>'
         +(x.inboxFlag?'<div class="pipe-flag">📎 '+esc(x.inboxFlag)+'</div>':'')
+        +callCueHtml(x,s.key,n)+lastContactHtml(x)+(noteOpen[x.id]?noteFormHtml(x):'')
         +'<div class="pipe-acts">'+acts+'</div>'
         +(op?'<div class="pipe-exp">'+expInner(x, btnOpen(x.id)+btnRem(x.id))+'</div>':'')
-        +stageDaysBadge(x,s.label)
+        +stageDaysBadge(x,s.label,s.key)
         +'</div>';
     }).join("");
     return '<div class="pipe-col">'+head+'<div class="pipe-body" data-stage="'+s.key+'">'+body+'</div></div>';
   }).join("");
+}
+
+/* ---- Customer PO received → invoice + Gmail draft (Chad, 2026-12-04). One confirm, then the same steps as the buttons:
+   mark PO received → builder loads the PO Request (lines, Doc Date, contact) as an invoice → Generate (sheet + Drive PDF)
+   → Email (Gmail draft with invoice PDF, approved PO, 755 Tally Sheet). Never sends. Stops with the builder open when
+   the PO Request has no line items or they don't add up to the tracker amount. ---- */
+function poReceived(id){
+  var x=DATA.rows.find(function(r){ return r.id===id; }); if(!x) return;
+  var flagPo=(String(x.inboxFlag||"").match(/EWSO?-PO-\d+/i)||[""])[0].toUpperCase(), po=String(x.po||flagPo||"").trim();
+  var already=x.poAssigned==="Yes"||!!String(x.po||"").trim(), inv=x.inv||nextInv(x.unit==="765"?"50":"51");
+  closeAck(); var mo=document.getElementById("poRecModal");
+  if(!mo){ mo=document.createElement("div"); mo.className="modal"; mo.id="poRecModal"; document.body.appendChild(mo); }
+  mo.innerHTML='<div class="modal-inner" style="max-width:500px;margin-top:6vh"><div class="porec"><div class="porec-bar"></div><div class="porec-in">'
+    +'<div class="porec-t">'+(already?"Build the invoice":"Customer PO received")+'</div>'
+    +'<div class="porec-job"><b>'+esc(x.poReq||"—")+'</b> · '+esc(x.operator||"—")+' – '+esc(x.location||"—")+' · '+esc(x.disc||"")+'<br>'+esc(x.unit)+' · Fleet '+esc(x.fleet||"—")+' · <b>'+money(x.amount)+'</b></div>'
+    +'<label class="porec-l" for="poRecPo">Customer PO #'+(flagPo&&!x.po?'<span>read from the PO email</span>':'')+'</label>'
+    +'<input id="poRecPo" value="'+esc(po)+'" placeholder="EWS-PO-0000" autocomplete="off" onkeydown="if(event.key===\'Enter\'){poReceivedBuild('+id+')}">'
+    +'<ol class="porec-steps"><li>'+(already?'PO already marked received':'Marks the PO received')+'</li><li>Builds Invoice # <b>'+esc(inv)+'</b> from the PO Request’s line items and Doc Date</li><li>Saves it to the sheet and files the PDF in Drive</li><li>Creates a Gmail draft with the invoice'+(x.poPdf?', approved PO':'')+(x.unit==="755"?' and Tally Sheet':'')+' attached</li></ol>'
+    +'<div class="porec-safe">Nothing is sent. You review the draft in Gmail.</div>'
+    +'<div class="porec-btns"><button class="porec-go" onclick="poReceivedBuild('+id+')">Build invoice + Gmail draft</button>'
+    +(already?'<button class="porec-alt" onclick="closePoRec();openRecord('+id+')">Open in builder instead</button>':'<button class="porec-alt" onclick="poReceivedOnly('+id+')">Only mark received</button>')
+    +'<button class="porec-alt" onclick="closePoRec()">Cancel</button></div></div></div></div>';
+  mo.onclick=function(e){ if(e.target===mo) closePoRec(); };
+  mo.classList.add("open"); setTimeout(function(){ var i=document.getElementById("poRecPo"); if(i&&!i.value) i.focus(); },40);
+}
+function closePoRec(){ var mo=document.getElementById("poRecModal"); if(mo) mo.classList.remove("open"); }
+function poRecPoVal(){ var i=document.getElementById("poRecPo"); return String((i&&i.value)||"").trim().toUpperCase(); }
+function markPoReceived_(x,po){ if(po&&!String(x.po||"").trim()) x.po=po; x.poAssigned="Yes";
+  if(LIVE&&CONFIG.EXEC_URL) postToSheet({action:"update",payload:{inv:x.inv,poReq:x.poReq,field:"poAssigned",value:"Yes",po:po}}).catch(function(){ toast("Couldn’t save PO received to the sheet","warn"); }); }
+function poReceivedOnly(id){ var x=DATA.rows.find(function(r){ return r.id===id; }); if(!x) return; var po=poRecPoVal();
+  closePoRec(); markPoReceived_(x,po); renderDash(); toast("PO received"+(po?" · "+po:"")+" for "+(x.poReq||"")); }
+async function poReceivedBuild(id){
+  var x=DATA.rows.find(function(r){ return r.id===id; }); if(!x) return; var po=poRecPoVal();
+  if(!po){ toast("Enter the Customer PO # first","warn"); var el=document.getElementById("poRecPo"); if(el) el.focus(); return; }
+  closePoRec();
+  if(x.poAssigned!=="Yes"||!String(x.po||"").trim()) markPoReceived_(x,po);
+  buildInvoiceFromRow(id);                                                      // builder ← the PO Request (lines, Doc Date, contact)
+  var v=(x.unit==="765")?"ops":"eq", st=state[v]; st.po=po; renderBuilder(v);
+  var gt=(st.lines||[]).reduce(function(a,L){ return a+lineTotal(v,L); },0);
+  if(!(gt>0)){ ackPopup("Invoice not built yet",(x.poReq||"This job")+" has no line items on file to invoice. The builder is open with the PO # filled in: add the lines, then Generate and Email."); return; }
+  if(Math.abs(gt-(Number(x.amount)||0))>0.5){ ackPopup("Check the invoice first","The line items total "+money(gt)+" but the tracker says "+money(x.amount)+" for "+(x.poReq||"this job")+". The builder is open with the invoice: fix the lines, then Generate and Email."); return; }
+  await generate(v);                                                            // sheet + Drive PDF (same as clicking Generate)
+  if(state[v].mode!=="INVOICE"||String(state[v].po||"").trim()!==po) return;   // Generate stopped and said why
+  await emailDraft(v);                                                          // Gmail draft only, never sent
 }
 /* Date of service for a card: job start–end from the line-item pack ("10/9 – 10/11"); year added when it isn't this year. */
 function dosDay(v){ v=String(v||"").trim(); if(!v) return "";
@@ -1911,6 +2064,7 @@ function findRowLive_(rows,p){ var inv=String(p.inv||"").trim(), por=String(p.po
   return rows.find(function(r){ return inv && String(r.inv||"").trim()===inv; }) || rows.find(function(r){ return !inv && por && String(r.poReq||"").trim()===por; }); }
 async function confirmUpdate_(p){
   try{ var j=await execGet("action=summary&fresh=1&t="+Date.now()), r=findRowLive_((j&&j.rows)||[],p); if(!r) return false;
+    if(p.field==="contact") return String(r.lastContact||"").indexOf(String(p.value||"").replace(/\s+/g," ").trim())>=0;
     var key={signed:"signed",paid:"paid",draft:"draft",reminder:"reminderSent",poAssigned:"poAssigned"}[p.field]; if(!key) return false;
     var want=String(p.value||"").toLowerCase().charAt(0)==="y", have=String(r[key]||"").toLowerCase().charAt(0)==="y";
     return want===have;
