@@ -1,7 +1,7 @@
 /* ==== VERSION 2026.10.16-1 · built 2026-10-16 · linkDriveFiles keeps a row's current link while that file is still on Drive, otherwise picks the NEWEST copy (it used to pick A→Z = the oldest date, which swapped POR-32/35/37/38 back to stale PO Requests); saving a document now really replaces the earlier copy (the old-copy search used the 6-digit POR # and missed the 5-digit file names, so superseded copies piled up); 0 · Inbox reads underscore names like "signed Invoice_500495.pdf"; reminder header line only shown past the original request; autopilot reminder drafts use the ONE reminder template (same as the site's Reminder button: plain text, "*** PLEASE SIGN AND RETURN ***", "{d} days outstanding" line, Chad's signature; no PAST DUE wording, no HTML banner); Gmail auto-file labels use the Billing labels (filed → Billing/History, needs review → Billing/Customer Replies) and PO Request drafts + sent get Billing/PO Requests; a customer reply whose PDF doesn't read as our invoice but whose subject / file name names a tracker invoice goes to review instead of being skipped (51334 signed return); Morgan's AP submission emails (to accountspayableEWS, cc Chad, invoice # + PO #) auto-mark Signed invoices Paid; a PDF named/laid out as a customer PO is judged as a PO even if it quotes our invoice #, and an unknown PO says 'not on the tracker'; emails the old subject-only scanner filed are re-verified; a customer's reply to our 'SIGN, DATE, and REPLY ALL' email counts as a signed return; summary sends PO Request + Invoice PDFs separately; 6-digit invoice #s (510078) recognised; 0 · Inbox opens each PDF before filing it as a customer PO / signed invoice (POR-37 fix); Gmail auto-file opens + verifies each PDF before filing (customer POs, signed invoices); Mark PO received works on rows with no invoice # ==== */
 /*  ↑ Compare this line with the top of the file on GitHub before you paste/deploy. If they differ, you have an
     old copy. Anyone changing this file: bump CODE_VERSION + CODE_BUILT below AND this line (YYYY.MM.DD-n). */
-var CODE_VERSION='2026.10.16-1', CODE_BUILT='2026-10-16';
+var CODE_VERSION='2026.12.04-1', CODE_BUILT='2026-12-04';
 function whatVersion(){ var v='EWS_Billing_WebApp.gs version '+CODE_VERSION+' (built '+CODE_BUILT+')'; Logger.log(v); return v; }   // Run ▸ whatVersion
 
 /*************************************************************************************************
@@ -91,7 +91,9 @@ var A = {
   poPdf:['po assigned pdf','approved po pdf','customer po pdf'],   // approved customer-PO PDF (filed by Inbox auto-file)
   sgnPdf:['signed invoice pdf','signed pdf'],                      // signed-invoice PDF (filed by Inbox auto-file)
   inbox:['inbox','inbox flag','inbox status'],                    // "PO received — confirm" / "Signed — confirm"
-  draft:['draft']                                                  // ☆ dashboard star: invoice pre-built as a draft (no PO yet)
+  draft:['draft'],                                                 // ☆ dashboard star: invoice pre-built as a draft (no PO yet)
+  stage:['stage'],                                                 // Pipeline column the row was last seen in (trackStages_)
+  stageSince:['stage since','in stage since']                      // ISO day the row entered that column
 };
 
 /* ============================ AUTH (2026-09-26) ============================
@@ -265,10 +267,67 @@ function getSummary_(){
     var sh=ss.getSheetByName(name); if(!sh||sh.getLastRow()<2) return;
     var vals=sh.getRange(1,1,sh.getLastRow(),sh.getLastColumn()).getValues();
     var hr=trackerHeaderRow_(vals); if(hr<0) return; var m=hdr_(vals[hr]);
-    var ci=mapCols_(m), dc=dateDisplayCols_(sh,ci,vals.length);
-    for(var r=hr+1;r<vals.length;r++){ var rec=summaryRow_(vals[r],ci,name,r+1,dispRow_(dc,r)); if(rec) out.push(rec); }
+    var ci=mapCols_(m), dc=dateDisplayCols_(sh,ci,vals.length), recs=[];
+    for(var r=hr+1;r<vals.length;r++){ var rec=summaryRow_(vals[r],ci,name,r+1,dispRow_(dc,r)); if(rec){ out.push(rec); recs.push([r,rec]); } }
+    try{ trackStages_(sh,vals,hr,ci,recs); }catch(e){}                          // never let stage stamping break the summary
   });
   return { rows:out };
+}
+
+/* ============================ PIPELINE "DAYS IN STAGE" (2026-12-04) ============================
+   Two columns at the end of the tracker header: "Stage" (PO Requested / PO Assigned / Invoiced / Reminded /
+   Signed / Paid) and "Stage Since" (ISO day). Every summary build compares each row's live stage with the
+   stored one; when it differs, the row is re-stamped with today. That catches every path that moves a row
+   (site buttons, Inbox auto-file, autopilot, hand edits in Sheets) without hooking each write.
+   First time a row is seen (Stage blank) it is seeded with the best date already on the row:
+   PO Requested / PO Assigned → Invoice Date (POR date); Invoiced / Signed → Invoice Sent Date, else Invoice Date;
+   Reminded → last autopilot log date, else Sent Date; Paid → Paid Date. Paid rows with no stored stage are skipped.
+   Writes are aborted if the rows moved between the read and the write (a delete running at the same time). */
+var STAGE_LABEL={porequested:'PO Requested',poassigned:'PO Assigned',invoiced:'Invoiced',reminded:'Reminded',signed:'Signed',paid:'Paid'};
+function stageOf_(x){
+  if(x.paid==='Yes') return 'paid';
+  if(x.signed==='Yes') return 'signed';
+  if(x.inv) return x.reminderSent==='Yes'?'reminded':'invoiced';
+  if(x.po || x.poAssigned==='Yes') return 'poassigned';
+  return 'porequested';
+}
+function stageKey_(s){ return String(s||'').toLowerCase().replace(/[^a-z]/g,''); }
+function stageSeed_(st,x,logFn){
+  if(st==='paid') return x.paidDate||x.sentDate||x.date;
+  if(st==='reminded'){ var d=logFn()[String(x.inv||x.poReq||'').toLowerCase()]; if(d) return fmtDate_(d); }
+  if(st==='invoiced'||st==='reminded'||st==='signed') return x.sentDate||x.date;
+  return x.date;
+}
+function trackStages_(sh,vals,hr,ci,recs){
+  if(!recs.length) return;
+  var cS=ci.stage, cD=ci.stageSince;
+  var today=isoDay_(new Date()), log=null, logFn=function(){ return log||(log=apLog_()); }, writes=[];
+  recs.forEach(function(p){
+    var r=p[0], x=p[1], st=stageOf_(x);
+    var curS=cS>=0?stageKey_(vals[r][cS]):'', curD=cD>=0?(isoDay_(vals[r][cD])||''):'';
+    if(curS===st && curD){ x.stage=STAGE_LABEL[st]; x.stageSince=curD; return; }
+    if(!curS && st==='paid') return;                                           // closed history: nothing to track
+    var since = (curS && curS!==st) ? today : (curD || isoDay_(stageSeed_(st,x,logFn)) || today);
+    x.stage=STAGE_LABEL[st]; x.stageSince=since;
+    writes.push({r:r, s:STAGE_LABEL[st], d:since, k:[ci.inv>=0?String(vals[r][ci.inv]||''):'', ci.poReq>=0?String(vals[r][ci.poReq]||''):'']});
+  });
+  if(!writes.length) return;
+  if(cS<0||cD<0){                                                              // first use: add the missing header cells at the end
+    var lc=sh.getLastColumn();
+    if(cS<0){ cS=lc; sh.getRange(hr+1,cS+1).setValue('Stage'); lc++; }
+    if(cD<0){ cD=lc; sh.getRange(hr+1,cD+1).setValue('Stage Since'); }
+    try{ delete HDR_MEMO_[sh.getName()]; }catch(e){}
+  }
+  var last=writes[writes.length-1].r, first=writes[0].r;                        // rows still where we read them?
+  var kc=[ci.inv,ci.poReq].map(function(c){ return c>=0 ? sh.getRange(first+1,c+1,last-first+1,1).getValues() : null; });
+  for(var i=0;i<writes.length;i++){ var w=writes[i];
+    for(var j=0;j<2;j++) if(kc[j] && String(kc[j][w.r-first][0]||'')!==w.k[j]) return; }
+  if(writes.length>25){                                                        // seeding: one write per column
+    var n=vals.length-hr-1, colS=[], colD=[];
+    for(var r=hr+1;r<vals.length;r++){ colS.push([cS<vals[r].length?vals[r][cS]:'']); var dv=cD<vals[r].length?vals[r][cD]:''; colD.push([dv instanceof Date?isoDay_(dv):dv]); }
+    writes.forEach(function(w){ colS[w.r-hr-1][0]=w.s; colD[w.r-hr-1][0]=w.d; });
+    sh.getRange(hr+2,cS+1,n,1).setValues(colS); sh.getRange(hr+2,cD+1,n,1).setValues(colD);
+  } else writes.forEach(function(w){ sh.getRange(w.r+1,cS+1).setValue(w.s); sh.getRange(w.r+1,cD+1).setValue(w.d); });
 }
 /* One tracker row → the summary record the dashboard uses. _row/_tab let the dashboard patch a single record in place. */
 function summaryRow_(v,ci,name,rowNum,dd){ dd=dd||{};
@@ -289,6 +348,7 @@ function summaryRow_(v,ci,name,rowNum,dd){ dd=dd||{};
         pdfUrl:String(g_(v,ci.invPdf)||g_(v,ci.poReqPdf)||''), poReqPdf:String(g_(v,ci.poReqPdf)||''), invPdf:String(g_(v,ci.invPdf)||''),
         poPdf:String(g_(v,ci.poPdf)||''), sgnPdf:String(g_(v,ci.sgnPdf)||''), inboxFlag:String(g_(v,ci.inbox)||''), draft:x_(g_(v,ci.draft)),
         lineItems:pk.lines, notes:(pk.notes || String(g_(v,ci.notes)||'')),
+        stage:String(g_(v,ci.stage)||''), stageSince:(ci.stageSince>=0?isoDay_(g_(v,ci.stageSince)):''),
         _tab:name, _row:rowNum };
 }
 /* Read ONE tracker row and return its summary record (used after a save — #8). */

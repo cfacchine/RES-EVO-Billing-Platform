@@ -197,6 +197,10 @@ table.data tbody tr.is-draft>td,table.data tbody tr.is-draft:hover>td{background
 .pipe-reset{font-size:10.5px;color:var(--muted,#6b756e);text-decoration:none;margin-left:6px;white-space:nowrap} .pipe-reset:hover{color:var(--text);text-decoration:underline}
 .pipe-grip{color:var(--muted,#8a978f);font-size:11px;letter-spacing:-2px;margin-right:4px;cursor:grab;user-select:none}
 .pipe-left{display:flex;align-items:center;gap:6px}
+/* --- Pipeline: days-in-current-stage counter (bottom-right of every card) --- */
+.pipe-card{position:relative} .pipe-acts{padding-right:34px;min-height:22px} .pipe-card.open{padding-bottom:30px}
+.pipe-days{position:absolute;right:8px;bottom:7px;min-width:22px;padding:2px 6px;border-radius:999px;text-align:center;font-size:12px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums;color:#c5221f;background:color-mix(in srgb,#d93025 11%,transparent);border:1px solid color-mix(in srgb,#d93025 38%,transparent);pointer-events:auto}
+.pipe-days.est{border-style:dashed}
 .pipe-chev{color:var(--muted-2);font-size:10px;transition:transform .15s;display:inline-block} .pipe-card.open .pipe-chev{transform:rotate(90deg)}
 .pipe-exp{margin-top:7px;border-top:1px solid var(--line-2);padding-top:2px}
 .pipe-exp .exp-inner{padding:8px 0 2px;gap:12px}
@@ -695,7 +699,7 @@ const SAMPLE = [
   ["50425","2026-02-24",1462.50,"No","","No","","EQT - Big 177 - Roustabout - Fleet # 13"],
   ["50426","2026-02-26",6050.00,"Yes","","No","","EQT - Teamwork - Rig Down - Fleet # 13"]
 ];
-const COLS = ["inv","date","amount","signed","poReq","poAssigned","reminderSent","notes","paid","po","invoiceStatus","lineItems","unit","operator","location","disc","fleet","contactName","contactEmail","contactPhone","paidDate","sentDate","pdfUrl","poPdf","sgnPdf","start","end","draft","poReqPdf","invPdf"];
+const COLS = ["inv","date","amount","signed","poReq","poAssigned","reminderSent","notes","paid","po","invoiceStatus","lineItems","unit","operator","location","disc","fleet","contactName","contactEmail","contactPhone","paidDate","sentDate","pdfUrl","poPdf","sgnPdf","start","end","draft","poReqPdf","invPdf","stage","stageSince"];
 const TODAY = (function(){ var d=new Date(); d.setHours(0,0,0,0); return d; })();   // live "today" (local midnight): Days Outstanding = today − Invoice Date (from the Billing Tracker)
 const REMIND_DAYS = 7;   // remind on invoices still open this many days after being sent for signature
 let DATA = { rows: [] };
@@ -1541,6 +1545,18 @@ function initPipeDnD(host){
     host.querySelectorAll(".pipe-body.drop-ok").forEach(function(b){ b.classList.remove("drop-ok"); });
     d.el.classList.remove("dragging"); renderPipeline(); if(d.dropped) toast("Order saved"); });
 }
+/* Days in the current Pipeline stage. Uses the sheet's "Stage Since" stamp (backend trackStages_) when the stored
+   stage matches; a stage that just changed in this browser counts from today; no stamp yet → best date on the row. */
+function dayNum(v){ v=String(v||"").trim(); if(!v) return null; var m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  var d=m?new Date(+m[1],+m[2]-1,+m[3]):new Date(v); if(isNaN(d.getTime())) return null; d.setHours(0,0,0,0); return d; }
+function stageSince(x){ var st=pipeStage(x), stored=String(x.stage||"").toLowerCase().replace(/[^a-z]/g,"");
+  if(stored===st && dayNum(x.stageSince)) return {d:dayNum(x.stageSince), est:false};
+  if(stored && stored!==st) return {d:TODAY, est:false};
+  var v = st==="paid" ? (x.paidDate||x.sentDate||x.date) : (st==="invoiced"||st==="reminded"||st==="signed") ? (x.sentDate||x.date) : x.date;
+  return {d:dayNum(v)||TODAY, est:true}; }
+function stageDaysBadge(x,label){ var s=stageSince(x), n=Math.max(0,Math.round((TODAY-s.d)/86400000));
+  var tip=n+" day"+(n===1?"":"s")+" in "+label+" (since "+(s.d.getMonth()+1)+"/"+s.d.getDate()+"/"+String(s.d.getFullYear()).slice(2)+(s.est?", estimated from the row's dates":"")+")";
+  return '<span class="pipe-days'+(s.est?" est":"")+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'">'+n+'</span>'; }
 function renderPipeline(){
   var host=document.getElementById("pipeCols"); if(!host) return;
   var groups={}; PIPE_STAGES.forEach(function(s){groups[s.key]=[];});
@@ -1563,6 +1579,7 @@ function renderPipeline(){
         +(x.inboxFlag?'<div class="pipe-flag">📎 '+esc(x.inboxFlag)+'</div>':'')
         +'<div class="pipe-acts">'+acts+'</div>'
         +(op?'<div class="pipe-exp">'+expInner(x, btnOpen(x.id)+btnRem(x.id))+'</div>':'')
+        +stageDaysBadge(x,s.label)
         +'</div>';
     }).join("");
     return '<div class="pipe-col">'+head+'<div class="pipe-body" data-stage="'+s.key+'">'+body+'</div></div>';
