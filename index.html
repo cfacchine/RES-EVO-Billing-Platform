@@ -1664,12 +1664,18 @@ function addDays(d,n){ var c=new Date(d.getTime()); c.setDate(c.getDate()+n); re
 function daysSince(d){ return Math.max(0,Math.round((TODAY-d)/86400000)); }
 function next7am(){ return (new Date().getHours()<7?"today":"tomorrow")+" 7 AM"; }   // the autopilot runs daily ~7 AM (drafts: any day)
 var DOW=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-function weekdayOn(d){ var c=new Date(d.getTime()); while(c.getDay()===0||c.getDay()===6) c.setDate(c.getDate()+1); return c; }   // reminders SEND Mon–Fri only
+function isHolidayJs(d){ var y=d.getFullYear(), H={}, k=function(x){ return x.getFullYear()+"-"+(x.getMonth()+1)+"-"+x.getDate(); };
+  var put=function(m,day){ var x=new Date(y,m-1,day); if(x.getDay()===6) x.setDate(x.getDate()-1); if(x.getDay()===0) x.setDate(x.getDate()+1); H[k(x)]=1; };
+  var nth=function(m,dow,n){ var x=new Date(y,m-1,1); while(x.getDay()!==dow) x.setDate(x.getDate()+1); x.setDate(x.getDate()+7*(n-1)); H[k(x)]=1; };
+  var last=function(m,dow){ var x=new Date(y,m,0); while(x.getDay()!==dow) x.setDate(x.getDate()-1); H[k(x)]=1; };
+  put(1,1); last(5,1); put(7,4); nth(9,1,1); nth(11,4,4); put(12,25); if(new Date(y+1,0,1).getDay()===6) H[y+"-12-31"]=1; return !!H[k(d)]; }
+function weekdayOn(d){ var c=new Date(d.getTime()); while(c.getDay()===0||c.getDay()===6||isHolidayJs(c)) c.setDate(c.getDate()+1); return c; }   // reminders SEND Mon–Fri, not on holidays   // reminders SEND Mon–Fri only
 function nextSend7am(){ var n=new Date(), d=new Date(n.getFullYear(),n.getMonth(),n.getDate()); if(n.getHours()>=7) d.setDate(d.getDate()+1); d=weekdayOn(d);
   var t=new Date(n.getFullYear(),n.getMonth(),n.getDate()), diff=Math.round((d-t)/86400000); return (diff===0?"today":diff===1?"tomorrow":DOW[d.getDay()])+" 7 AM"; }
 function isoToday(){ return TODAY.getFullYear()+"-"+("0"+(TODAY.getMonth()+1)).slice(-2)+"-"+("0"+TODAY.getDate()).slice(-2); }
 function reminderLineHtml(x,stage){
   if(stage!=="invoiced" && stage!=="reminded") return "";
+  if(String(x.sgnPdf||"").trim() || /sign/i.test(String(x.inboxFlag||""))) return '<div class="pipe-rem due" title="A signed copy was filed from Gmail or 0 · Inbox. No reminder goes out while it waits for you.">✍ Signed copy filed · open it and Mark signed</div>';
   var dr=dayNum(x.reminderDraft);
   if(dr) return '<div class="pipe-rem draft" title="Made '+mdy(dr)+' in the original invoice thread. Send it from Gmail ▸ Drafts; the count resets when it goes out.">✉ Reminder draft waiting in Gmail since '+md(dr)+'</div>';
   if(stage==="invoiced"){
@@ -1868,6 +1874,20 @@ function choicePopup(title,msg,buttons){
     mo.classList.remove("open"); var i=+t.getAttribute("data-i"); if(i>=0&&buttons[i]&&buttons[i].fn) buttons[i].fn(); };
   mo.classList.add("open");
 }
+/* C1 (2026-12-04): the sheet hands out Invoice #s. These helpers decide whether the builder's # is this job's own. */
+function porKey(x){ var m=String(x||"").match(/EWSO?\s*-?\s*POR\s*-?\s*(?:([A-Z]{2})\s*-?\s*)?(\d+)/i); return m?("EWSPOR"+(m[1]?m[1].toUpperCase():"")+Number(m[2])):""; }
+function invOwnerRow(inv){ var q=String(inv||"").trim(); return q?DATA.rows.find(function(r){ return String(r.inv||"").trim()===q; })||null:null; }
+function sameJobRow(r,s){ var a=porKey(r.poReq), b=porKey(s.poReq); if(a&&b) return a===b;
+  var lc=function(x){ return String(x||"").trim().toLowerCase(); }, near=function(x,y){ x=lc(x); y=lc(y); return !!x&&!!y&&(x===y||x.indexOf(y)>=0||y.indexOf(x)>=0); };
+  return near(r.operator,s.operator)&&near(r.location,s.location); }
+async function serverNextInv(ser){
+  try{ var j=await execGet("action=nextinv&t="+Date.now()); if(j&&j[ser]) return String(j[ser]);
+    if(j&&j.rows) return nextInv(ser);                      // backend older than 2026.12.04-7 (no nextinv yet)
+    return null; }catch(e){ if(e&&e.auth) throw e; return null; } }
+function invTakenPopup(v,t,retry){
+  choicePopup("Not saved — Invoice # already used", t.msg+"\n\nNothing was written to the sheet or Drive.",
+    [{label:"Use #"+t.next,primary:true,fn:function(){ state[v].inv=String(t.next); renderBuilder(v); retry(); }},
+     {label:"Cancel",fn:function(){}}]); }
 function nextInv(series){ var m=0; DATA.rows.forEach(function(r){var s=(""+r.inv).trim(); if(s.indexOf(series)===0){var n=+s; if(n>m)m=n;}}); return m>0?String(m+1):series+"0000"; }
 function workType(s){ return [s.operator,s.location,s.disc].filter(Boolean).join(" – "); }
 
@@ -2027,6 +2047,7 @@ async function saveBuilder(v){
   toast("Saving changes to "+num+"…");
   try{ var blob=await docPdfBlob(v); if(blob) recd.pdfB64=await blobToB64(blob); }catch(e){}   // re-file the PDF so Drive matches the edited lines
   postToSheet({action:"save",payload:recd}).then(function(res){
+    if(res&&res.invTaken){ invTakenPopup(v,res.invTaken,function(){ saveBuilder(v); }); return; }
     if(res&&res.dup){ choicePopup("Not saved — possible duplicate", res.dup.msg+"\n\n"+dupLine(res.dup)+"\n\nNothing was written to the sheet.",
         [{label:"Open "+res.dup.poReq,primary:true,fn:function(){ var x=DATA.rows.find(function(r){return String(r.poReq||"").trim()===String(res.dup.poReq).trim();}); if(x) openRecord(x.id); else loadData(); }},
          {label:"Save anyway",fn:function(){ recd.force=true; postToSheet({action:"save",payload:recd}).then(function(r2){ if(r2&&r2.ok){ ackPopup("Changes Saved",num+" has been saved to the sheet."); afterWrite(r2); } else toast("Sheet reported: "+((r2&&r2.error)||"no reply"),"warn"); }); }}]);
@@ -2047,7 +2068,14 @@ async function generate(v,opts){
   var b=B[v], s=state[v], isInv=s.mode==="INVOICE", lines=docLines(v);
   if(!lines.length){ toast("Add at least one line item first","warn"); return; }
   if(isInv && !String(s.po||"").trim()){ toast("Enter the Customer PO # before invoicing","warn"); return; }
-  if(isInv){ if(!s.inv) s.inv=nextInv(b.key==="755"?"51":"50"); }
+  if(isInv){ var ser=(b.key==="755"?"51":"50"), own=s.inv?invOwnerRow(s.inv):null;
+    var keep=!!(s.inv && own && sameJobRow(own,s)) || !!(s.inv && !own && s.inv!==nextInv(ser));   // this job's own # (re-generate) or a number you typed / an earlier generate that never reached the sheet
+    if(!keep){
+      if(CONFIG.EXEC_URL){ toast("Getting the next invoice # from the sheet…");
+        var nx=await serverNextInv(ser);
+        if(!nx){ ackPopup("Not generated","Couldn't get the next invoice # from the sheet, so nothing was created. Check your connection and try again."); return; }
+        s.inv=nx; }
+      else s.inv=nextInv(ser); } }
   else {
     var onSheet=!opts.newNum && s.poReq && poReqOnSheet(s.poReq);
     if(onSheet){   // this PO Request is already on the sheet — don't silently issue a new number (that's how 000036/37 happened)
@@ -2075,6 +2103,7 @@ async function generate(v,opts){
   toast("Saving "+(isInv?"Invoice ":"PO Request ")+num+"…");
   try{ var blob=await docPdfBlob(v); if(blob) recd.pdfB64=await blobToB64(blob); }catch(e){}   // attach the exact PDF for the Drive save
   postToSheet({action:isInv?"invoice":"po",payload:recd}).then(function(res){
+    if(res&&res.invTaken){ invTakenPopup(v,res.invTaken,function(){ generate(v,opts); }); return; }
     if(res&&res.dup){ var keep=s.poReq;   // the sheet refused it as a duplicate — nothing was written or filed
       choicePopup("Not saved — possible duplicate", res.dup.msg+"\n\n"+dupLine(res.dup)+"\n\nNothing was written to the sheet or Drive.",
         [{label:"Open "+res.dup.poReq,primary:true,fn:function(){ var x=DATA.rows.find(function(r){return String(r.poReq||"").trim()===String(res.dup.poReq).trim();}); if(x) openRecord(x.id); else loadData(); }},
@@ -2125,7 +2154,9 @@ async function confirmDeleted_(p){
   try{ var j=await execGet("action=summary&fresh=1&t="+Date.now()); return !!(j&&j.rows) && !findRowLive_(j.rows,p); }
   catch(e){ if(e&&e.auth) throw e; return false; } }
 async function postToSheet(body){ body=Object.assign({},body,{session:SESSION?SESSION.t:""});
-  try{ return await rawPost_(body); }
+  try{ var r0=await rawPost_(body);
+    for(var bi=1; r0&&r0.busy&&bi<=8; bi++){ if(bi===1) toast("The sheet is busy with an automatic job — retrying…"); await wait_(7000); r0=await rawPost_(body); }   // C4: a busy reply means nothing was written, so a retry is safe
+    return r0; }
   catch(e){
     if(e&&e.auth) throw e;
     var a=body.action;
@@ -2463,7 +2494,7 @@ function renderTracker(){
     +'<td class="clip" title="'+esc(x.operator)+'">'+esc(x.operator)+'</td><td class="mono">'+(esc(x.fleet)||"—")+'</td><td class="clip" title="'+esc(x.location)+'">'+esc(x.location)+'</td><td class="clip" title="'+esc(x.disc)+'">'+(esc(x.disc)||"—")+'</td><td><span class="unitbadge u'+x.unit+'">'+x.unit+'</span></td>'
     +'<td class="r num">'+money(x.amount)+'</td>'
     +'<td>'+ynSel(x.id,"paid",x.paid)+'</td><td>'+ynSel(x.id,"signed",x.signed)+'</td><td>'+ynSel(x.id,"poAssigned",x.poAssigned)+'</td><td>'+ynSel(x.id,"reminder",x.reminderSent)+'</td>'
-    +'<td style="white-space:nowrap"><span class="saved-flash" id="flash-'+x.id+'" title="Saved">✓</span> <button title="Delete this entry" aria-label="Delete this entry" onclick="deleteEntry('+x.id+')" style="background:none;border:0;cursor:pointer;color:#b42318;padding:4px;vertical-align:middle;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg></button></td></tr>';
+    +'<td style="white-space:nowrap"><span class="saved-flash" id="flash-'+x.id+'" title="Saved">✓</span> <button title="Void this entry" aria-label="Void this entry" onclick="deleteEntry('+x.id+')" style="background:none;border:0;cursor:pointer;color:#b42318;padding:4px;vertical-align:middle;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg></button></td></tr>';
     return op ? main+'<tr class="expand"><td colspan="16">'+expInner(x, btnOpen(x.id)+btnRem(x.id))+'</td></tr>' : main;
   }).join("")
     ||'<tr><td colspan="16" style="text-align:center;color:var(--muted);padding:26px">No matching rows.</td></tr>';
@@ -2487,12 +2518,14 @@ function editRow(id,field,val){
 function deleteEntry(id){
   var x=DATA.rows.find(function(r){return r.id===id;}); if(!x) return;
   var label=(x.inv?("Invoice #"+x.inv):("PO Request "+(x.poReq||"—")))+(x.operator?(" · "+x.operator):"")+(x.location?(" - "+x.location):"");
-  if(!window.confirm("Delete this entry from the Billing Tracker?\n\n"+label+"\nAmount: "+money(x.amount)+"\n\nThis removes the row from the Google Sheet and can’t be undone.")) return;
+  var reason=window.prompt("Void this entry?\n\n"+label+"\nAmount: "+money(x.amount)+"\n\nIt disappears from the platform but stays on the sheet marked Void, and its number is never reused.\n\nReason (optional):","");
+  if(reason===null) return;
   try{ [x.poReq,x.inv].forEach(function(k){ if(k) localStorage.removeItem(recKey(k)); }); }catch(e){}
   if(CONFIG.EXEC_URL){
-    postToSheet({action:"delete",payload:{inv:x.inv,poReq:x.poReq}}).then(function(res){
-      if(res&&res.ok){ toast("Deleted "+(x.inv||x.poReq||"entry")+" from the sheet");
-        if(typeof res.row==="number"&&res.row>0){                                    // #8: drop it locally, shift rows below it up one
+    postToSheet({action:"delete",payload:{inv:x.inv,poReq:x.poReq,reason:reason}}).then(function(res){
+      if(res&&res.ok){ toast((res.voided?"Voided ":"Deleted ")+(x.inv||x.poReq||"entry")+(res.voided?" (kept on the sheet as Void)":" from the sheet"));
+        if(res.voided){ DATA.rows=DATA.rows.filter(function(r){return r.id!==id;}); renderAll(); }                  // M3: row stays on the sheet → no row shift
+        else if(typeof res.row==="number"&&res.row>0){                                    // #8: drop it locally, shift rows below it up one
           DATA.rows=DATA.rows.filter(function(r){return r.id!==id;});
           DATA.rows.forEach(function(r){ if(r._tab===res.tab&&r._row>res.row) r._row--; });
           renderAll();
