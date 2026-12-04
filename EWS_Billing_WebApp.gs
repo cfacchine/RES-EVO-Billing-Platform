@@ -1,7 +1,7 @@
 /* ==== VERSION 2026.10.16-1 · built 2026-10-16 · linkDriveFiles keeps a row's current link while that file is still on Drive, otherwise picks the NEWEST copy (it used to pick A→Z = the oldest date, which swapped POR-32/35/37/38 back to stale PO Requests); saving a document now really replaces the earlier copy (the old-copy search used the 6-digit POR # and missed the 5-digit file names, so superseded copies piled up); 0 · Inbox reads underscore names like "signed Invoice_500495.pdf"; reminder header line only shown past the original request; autopilot reminder drafts use the ONE reminder template (same as the site's Reminder button: plain text, "*** PLEASE SIGN AND RETURN ***", "{d} days outstanding" line, Chad's signature; no PAST DUE wording, no HTML banner); Gmail auto-file labels use the Billing labels (filed → Billing/History, needs review → Billing/Customer Replies) and PO Request drafts + sent get Billing/PO Requests; a customer reply whose PDF doesn't read as our invoice but whose subject / file name names a tracker invoice goes to review instead of being skipped (51334 signed return); Morgan's AP submission emails (to accountspayableEWS, cc Chad, invoice # + PO #) auto-mark Signed invoices Paid; a PDF named/laid out as a customer PO is judged as a PO even if it quotes our invoice #, and an unknown PO says 'not on the tracker'; emails the old subject-only scanner filed are re-verified; a customer's reply to our 'SIGN, DATE, and REPLY ALL' email counts as a signed return; summary sends PO Request + Invoice PDFs separately; 6-digit invoice #s (510078) recognised; 0 · Inbox opens each PDF before filing it as a customer PO / signed invoice (POR-37 fix); Gmail auto-file opens + verifies each PDF before filing (customer POs, signed invoices); Mark PO received works on rows with no invoice # ==== */
 /*  ↑ Compare this line with the top of the file on GitHub before you paste/deploy. If they differ, you have an
     old copy. Anyone changing this file: bump CODE_VERSION + CODE_BUILT below AND this line (YYYY.MM.DD-n). */
-var CODE_VERSION='2026.12.04-3', CODE_BUILT='2026-12-04';
+var CODE_VERSION='2026.12.04-4', CODE_BUILT='2026-12-04';
 function whatVersion(){ var v='EWS_Billing_WebApp.gs version '+CODE_VERSION+' (built '+CODE_BUILT+')'; Logger.log(v); return v; }   // Run ▸ whatVersion
 
 /*************************************************************************************************
@@ -94,7 +94,11 @@ var A = {
   draft:['draft'],                                                 // ☆ dashboard star: invoice pre-built as a draft (no PO yet)
   stage:['stage'],                                                 // Pipeline column the row was last seen in (trackStages_)
   stageSince:['stage since','in stage since'],                     // ISO day the row entered that column
-  lastContact:['last contact']                                     // "✎ Note" on a Pipeline card: "YYYY-MM-DD · note" (every note also goes to the Contact Log tab)
+  lastContact:['last contact'],                                    // "✎ Note" on a Pipeline card: "YYYY-MM-DD · note" (every note also goes to the Contact Log tab)
+  invThread:['invoice thread','invoice email thread'],             // Gmail thread of the original invoice email — every reminder replies in it
+  lastReminder:['last reminder','last reminder sent'],             // day the last reminder email actually went out (read from Sent mail)
+  remindersSent:['reminders sent','reminder count'],               // how many reminder emails have gone out for this invoice
+  reminderDraft:['reminder draft']                                 // day a reminder draft was made that is still waiting in Gmail ▸ Drafts
 };
 
 /* ============================ AUTH (2026-09-26) ============================
@@ -253,6 +257,7 @@ function doPost(e){
            return json_({ok:true,row:rowN,rec:rec,_ms:TM}); }                     // #8: send back the saved row
          if(body.action==='quarantine'){ var qr=quarantinePdfs_(body.payload||{}); bustCache_(); return json_({ok:true,moved:qr.moved}); }
          if(body.action==='pipeorder'){ var okp=setPipeOrder_(body.payload||{}); if(okp) bustCache_(); return json_({ok:okp}); }
+         if(body.action==='remind'){ var rr=remindAction_(body.payload||{}); if(rr&&rr.ok) bustCache_(); TM.total=Date.now()-T0; rr._ms=TM; return json_(rr); }
          if(body.action==='update'){ var pu=body.payload||{}, by=readSession_(body.session); if(by) pu.by=by.email; var ok=updateRow_(pu); if(ok) bustCache_(); TM.total=Date.now()-T0; return json_({ok:ok,_ms:TM}); }
          if(body.action==='delete'){ var dr=deleteDoc_(body.payload||{}); if(dr) bustCache_(); return json_({ok:!!dr,row:(dr||0),tab:WRITE_TAB}); }
          if(body.action==='tidy' && body.payload && body.payload.confirm==='TIDY'){ var msg=tidyBillingTracker_(false); bustCache_(); return json_({ok:true,msg:msg}); }
@@ -365,6 +370,8 @@ function summaryRow_(v,ci,name,rowNum,dd){ dd=dd||{};
         poPdf:String(g_(v,ci.poPdf)||''), sgnPdf:String(g_(v,ci.sgnPdf)||''), inboxFlag:String(g_(v,ci.inbox)||''), draft:x_(g_(v,ci.draft)),
         lineItems:pk.lines, notes:(pk.notes || String(g_(v,ci.notes)||'')),
         lastContact:String(g_(v,ci.lastContact)||''),
+        invThread:String(g_(v,ci.invThread)||''), remindersSent:Number(g_(v,ci.remindersSent))||0,
+        lastReminder:(dd.lastReminder||(ci.lastReminder>=0?isoDay_(g_(v,ci.lastReminder)):'')), reminderDraft:(dd.reminderDraft||(ci.reminderDraft>=0?isoDay_(g_(v,ci.reminderDraft)):'')),
         stage:String(g_(v,ci.stage)||''), stageSince:(dd.stageSince||(ci.stageSince>=0?isoDay_(g_(v,ci.stageSince)):'')),   // display value: raw Date reads back a day early
         _tab:name, _row:rowNum };
 }
@@ -382,7 +389,7 @@ function rowRecord_(tab,rowN){
 /* Dates come from what the cell DISPLAYS (e.g. "1/7/2026"), so the dashboard always shows exactly the date
    in the sheet — no time-zone conversion can shift it a day. Falls back to the raw value if the text isn't a date. */
 function dateDisplayCols_(sh,ci,nRows){ var out={};
-  ['date','paidDate','sentDate','stageSince'].forEach(function(k){ if(ci[k]>=0) out[k]=sh.getRange(1,ci[k]+1,nRows,1).getDisplayValues(); }); return out; }
+  ['date','paidDate','sentDate','stageSince','lastReminder','reminderDraft'].forEach(function(k){ if(ci[k]>=0) out[k]=sh.getRange(1,ci[k]+1,nRows,1).getDisplayValues(); }); return out; }
 function dispRow_(dc,r){ var o={}; Object.keys(dc).forEach(function(k){ o[k]=dispToIso_(dc[k][r]&&dc[k][r][0]); }); return o; }
 function dispToIso_(s){ s=String(s||'').trim(); var m;
   if((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);
@@ -1086,7 +1093,7 @@ var AUTOPILOT = {
   MODE: 'draft',                                 // 'draft' = create drafts to review (safe default) · 'send' = auto-send
   DIGEST_TO: 'cfacchine@revolution-es.com',      // who gets the daily AR digest
   HOUR: 7,                                        // trigger hour (local)
-  SIG_DAYS: 7,                                    // signature reminder after N days unsigned
+  SIG_DAYS: 7,                                    // (unused since 2026-12-04: signature reminders follow REMIND.FIRST_AFTER_DAYS / REPEAT_EVERY_DAYS)
   COLLECT_DAYS: 20,                               // collections reminder after N days unpaid
   ESCALATE_DAYS: 60,                              // flag in digest for escalation
   AGING_PO_DAYS: 10,                              // PO Requests with no invoice this old → flag in digest
@@ -1110,25 +1117,34 @@ function autopilotRun(preview){
   var data=getSummary_().rows, log=apLog_(), today=new Date();
   var em = preview ? null : getEmails_();                        // CC lists from the Email Lists tab (once per run)
   var did={sig:0,collect:0,skipped:0}, escalations=[], agingPO=[];
+  var drafts=null; try{ drafts=pendingReminderDrafts_(); }catch(e){ drafts=null; }
+  var rem={sent:[],drafted:[],waiting:[],noEmail:[],failed:[],would:[]};
   data.forEach(function(x){
     if(String(x.paid)==='Yes') return;
-    var age=apDays_(x.date,today), sigAge=x.sentDate?apDays_(x.sentDate,today):age;
+    var age=apDays_(x.date,today);
     var key=String(x.inv||x.poReq||'').toLowerCase(); if(!key) return;
     if(x.inv && age>=AUTOPILOT.ESCALATE_DAYS) escalations.push(x);
     if(!x.inv && x.poReq && age>=AUTOPILOT.AGING_PO_DAYS) agingPO.push(x);
-    var type=null;
-    if(x.inv && String(x.signed)!=='Yes' && sigAge>=AUTOPILOT.SIG_DAYS) type='signature';
-    else if(x.inv && age>=AUTOPILOT.COLLECT_DAYS) type='collections';
-    if(!type) return;
+    if(x.inv && String(x.signed)!=='Yes'){                                     // signature reminders → the original invoice thread (2026-12-04)
+      var due=reminderDue_(x,drafts,today,log); if(!due) return;
+      if(due.skip){ rem[due.skip].push(x); return; }
+      if(preview){ rem.would.push(x.inv+' '+(due.mode==='send'?'SEND':'DRAFT')+' ('+due.why+')'); return; }
+      try{ var rr=remindInvoice_(x,due.mode,due.why);
+        if(rr.ok){ rem[due.mode==='send'?'sent':'drafted'].push(x); did.sig++; }
+        else if(rr.reason==='no-thread') rem.noEmail.push(x); else rem.failed.push(x.inv+' ('+(rr.error||rr.reason)+')'); }
+      catch(e){ rem.failed.push(x.inv+' ('+(e&&e.message||e)+')'); }
+      return; }
+    if(!(x.inv && age>=AUTOPILOT.COLLECT_DAYS)) return;                        // collections (signed, still unpaid): unchanged
     var last=log[key]; if(last && apDays_(last,today)<AUTOPILOT.REMIND_EVERY_DAYS){ did.skipped++; return; }
-    if(preview){ (type==='signature')?did.sig++:did.collect++; return; }
-    if(apSendReminder_(x,type,em)){ (type==='signature')?did.sig++:did.collect++; apLogWrite_(key,today,type,x.inv||x.poReq); }
+    if(preview){ did.collect++; return; }
+    if(apSendReminder_(x,'collections',em)){ did.collect++; apLogWrite_(key,today,'collections',x.inv||x.poReq); }
   });
   var calls={token:false,created:[],would:[],already:0,failed:[]}; try{ calls=callTasks_(data,!!preview); }catch(e){ calls.failed.push(String(e)); }
   var overdue=overdueCards_(data,today);
-  if(!preview){ apSendDigest_(did, escalations, agingPO, data, {overdue:overdue, calls:calls}); try{ turnaroundMonthly_(); }catch(e){} }
+  if(!preview){ apSendDigest_(did, escalations, agingPO, data, {overdue:overdue, calls:calls, rem:rem}); try{ turnaroundMonthly_(); }catch(e){} }
   return { mode:AUTOPILOT.MODE, preview:!!preview, signatureReminders:did.sig, collectionsReminders:did.collect, skippedRecentlyReminded:did.skipped, escalations:escalations.length, agingPORequests:agingPO.length,
-    overdueInPipeline:overdue.length, callTasks:(calls.created.length||calls.would.length), callTaskList:calls.created.concat(calls.would) };
+    overdueInPipeline:overdue.length, callTasks:(calls.created.length||calls.would.length), callTaskList:calls.created.concat(calls.would),
+    reminders:{would:rem.would, sent:rem.sent.map(function(x){return x.inv;}), drafted:rem.drafted.map(function(x){return x.inv;}), waitingInDrafts:rem.waiting.map(function(x){return x.inv;}), failed:rem.failed} };
 }
 
 function apSendReminder_(x,type,em){
@@ -1152,7 +1168,7 @@ function apReminderEmail_(x,type){
   var T = (type==='signature')         ? {head:'*** PLEASE SIGN AND RETURN ***', ask:'Please review and SIGN AND RETURN the attached invoice.'}
         : (String(x.poAssigned)!=='Yes') ? {head:'*** PO NEEDED ***',            ask:'Please assign a PO to the attached invoice.'}
         :                                {head:'*** PAYMENT STATUS ***',       ask:'Please advise on the payment status of the attached invoice.'};
-  var d=apDays_(x.date,new Date());
+  var d=dayDiff_(x.date,new Date())||0;                     // whole calendar days, same as the Pipeline cards (apDays_ rounds up after noon)
   var m=String(x.date||'').match(/^(\d{4})-(\d{2})-(\d{2})/), dt=m?(Number(m[2])+'/'+Number(m[3])+'/'+m[1]):String(x.date||'');
   var amt='$'+(Number(x.amount)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   var subj=x.operator+' - '+x.location+' - '+x.disc+' - '+unitShort+' - Fleet # '+x.fleet+' - Invoice # '+x.inv;
@@ -1173,7 +1189,16 @@ function apSendDigest_(did, escalations, agingPO, data, extra){
   L.push('Reminders this run:  '+did.sig+' signature · '+did.collect+' collections'+(did.skipped?('   ('+did.skipped+' skipped — reminded within '+AUTOPILOT.REMIND_EVERY_DAYS+' days)'):''));
   L.push('Open invoices: '+open.length+'      Outstanding: $'+Math.round(outstanding).toLocaleString());
   L.push('');
-  var X=extra||{}, od=X.overdue||[], calls=X.calls;
+  var X=extra||{}, od=X.overdue||[], calls=X.calls, R=X.rem;
+  if(R){ var one=function(x,tail){ return '   • '+x.inv+'   '+x.operator+' - '+x.location+(tail?'   '+tail:''); };
+    var lost=R.noEmail.filter(function(x){ return apDays_(x.date,new Date())>=REMIND.FIRST_AFTER_DAYS; });
+    if(R.sent.length||R.drafted.length||R.waiting.length||R.failed.length||lost.length){ L.push('REMINDERS — replies in the original invoice email thread');
+      if(R.sent.length){ L.push('  Sent (1st reminder):'); R.sent.forEach(function(x){ L.push(one(x,'to '+(x.contactName||'the supervisor'))); }); }
+      if(R.drafted.length){ L.push('  Drafted — review and send from Gmail ▸ Drafts:'); R.drafted.forEach(function(x){ L.push(one(x,'')); }); }
+      if(R.waiting.length){ L.push('  Still waiting in Gmail ▸ Drafts (not sent yet):'); R.waiting.forEach(function(x){ L.push(one(x,'')); }); }
+      if(lost.length){ L.push('  Not reminded — no invoice email found in Sent mail:'); lost.forEach(function(x){ L.push(one(x,'')); }); }
+      if(R.failed.length) L.push('  Failed: '+R.failed.join(', '));
+      L.push(''); } }
   if(od.length){ L.push('OVERDUE IN THE PIPELINE ('+od.length+') — past each column\'s target');
     od.slice(0,25).forEach(function(o){ var x=o.x;
       L.push('   • '+(x.inv||x.poReq)+'   '+x.operator+' - '+x.location+'   '+STAGE_LABEL[o.st]+' '+o.d+' days (overdue at '+o.late+')'
@@ -1235,34 +1260,158 @@ function scanInbox(){ var r=scanInbox_(false)+'\n\n'+apPaidSafe_(false)+'\n\n'+p
    Invoice Sent Date with the day it went out — only when the cell is blank, earliest send wins. Reminder, collections and
    statement emails are ignored. The first run looks back SENT_DATES.BACKFILL_DAYS, after that SENT_DATES.LOOKBACK_DAYS.
    Run ▸ sentDatePreview to see what it would stamp; Run ▸ stampSentDates to do it now. */
-var SENT_DATES={ LOOKBACK_DAYS:14, BACKFILL_DAYS:120, MAX_THREADS:150 };
+var SENT_DATES={ LOOKBACK_DAYS:14, BACKFILL_DAYS:120, MAX_THREADS:200 };
 function stampSentDates(){ var r=sentDateSafe_(false); Logger.log(r); return r; }
 function sentDatePreview(){ var r=sentDateSafe_(true); Logger.log(r); return r; }
 function sentDateSafe_(preview){ try{ return stampSentDates_(preview); }catch(e){ return 'Invoice Sent Date stamp failed: '+e; } }
 function sentInvoiceNumbers_(name){ var m=String(name||'').match(/invoice[\s_#-]*(\d{5,6})(?!\d)/i); return m?m[1]:''; }
 function isOriginalInvoiceEmail_(body){ body=String(body||'');
   return /review the attached invoice/i.test(body) && !/days outstanding|PLEASE SIGN AND RETURN|PAYMENT STATUS|PO NEEDED|statement of account/i.test(body); }
+function isReminderEmail_(body){ return /PLEASE SIGN AND RETURN|days outstanding/i.test(String(body||'')); }
+function invoiceNumsIn_(msg){ var m=String(msg.getSubject()||'').match(/invoice\s*#\s*(\d{5,6})(?!\d)/i); if(m) return [m[1]];
+  return msg.getAttachments({includeInlineImages:false}).map(function(a){ return sentInvoiceNumbers_(a.getName()); }).filter(String); }
+// "From me" = this account's address + its Gmail aliases. Not Session.getEffectiveUser(): that needs a new OAuth scope, and a new
+// scope stops the hourly scanInbox / daily autopilot triggers until someone re-authorizes in the editor.
+function myAddresses_(){ return [String(AUTOPILOT.DIGEST_TO||'').toLowerCase()].concat((GmailApp.getAliases()||[]).map(function(a){ return String(a).toLowerCase(); })).filter(String); }
+function fromMe_(msg,me){ var f=String(msg.getFrom()||'').toLowerCase(); return me.some(function(e){ return f.indexOf(e)>=0; }); }
+/* Reminder drafts still sitting in Gmail ▸ Drafts: invoice # → {day, threadId}. Any thread, so an old-style draft counts too. */
+function pendingReminderDrafts_(){ var out={};
+  GmailApp.getDrafts().forEach(function(d){ try{ var m=d.getMessage(), n=(String(m.getSubject()||'').match(/invoice\s*#\s*(\d{5,6})(?!\d)/i)||[])[1];
+    if(!n || !isReminderEmail_(m.getPlainBody())) return; var day=isoDay_(m.getDate());
+    if(!out[n] || day>out[n].day) out[n]={day:day, threadId:m.getThread().getId()}; }catch(e){} });
+  return out; }
+/* Tracker columns the reminder flow keeps (added at the end of the header the first time). */
+function ensureTrackerCols_(X,labels){ var out={}, lc=X.sh.getLastColumn();
+  Object.keys(labels).forEach(function(k){ var c=col_(X.m,A[k]);
+    if(c<0){ c=lc++; X.sh.getRange(X.hr+1,c+1).setValue(labels[k]); X.m[String(labels[k]).toLowerCase()]=c; try{ delete HDR_MEMO_[X.sh.getName()]; }catch(e){} }
+    out[k]=c; });
+  return out; }
+var REMINDER_COLS={invThread:'Invoice Thread', lastReminder:'Last Reminder', remindersSent:'Reminders Sent', reminderDraft:'Reminder Draft'};
+
+/* Invoice mail sweep (hourly, inside scanInbox; replaces the 12/4 sent-date-only version). From your Sent mail it records, per invoice:
+     Invoice Sent Date + Invoice Thread  ← the original invoice email ("review the attached invoice"), earliest wins, blank cells only
+     Last Reminder + Reminders Sent      ← reminder emails ("PLEASE SIGN AND RETURN" / "days outstanding") sent after the stored date
+     Reminder Draft                      ← set while a reminder draft waits in Gmail ▸ Drafts, cleared once it's sent or deleted
+   A reminder you sent yourself also moves the card to Reminded. First run looks back SENT_DATES.BACKFILL_DAYS, then LOOKBACK_DAYS. */
 function stampSentDates_(preview){
-  var X=trackerIndex_(); if(!X) return 'Invoice Sent Date: Billing Tracker tab not found.';
-  var cSent=col_(X.m,A.sentDate); if(cSent<0) return 'Invoice Sent Date: no "Invoice Sent Date" column.';
+  var X=trackerIndex_(); if(!X) return 'Invoice mail: Billing Tracker tab not found.';
+  var cSent=col_(X.m,A.sentDate), cRem=col_(X.m,A.reminder); if(cSent<0) return 'Invoice mail: no "Invoice Sent Date" column.';
+  var C=preview?{invThread:col_(X.m,A.invThread),lastReminder:col_(X.m,A.lastReminder),remindersSent:col_(X.m,A.remindersSent),reminderDraft:col_(X.m,A.reminderDraft)}:ensureTrackerCols_(X,REMINDER_COLS);
   var pr=PropertiesService.getScriptProperties(), first=!pr.getProperty('SENT_DATES_BACKFILLED'), days=first?SENT_DATES.BACKFILL_DAYS:SENT_DATES.LOOKBACK_DAYS;
-  // "From me" = this account's address + its Gmail aliases. Not Session.getEffectiveUser(): that needs a new OAuth scope, and a new
-  // scope stops the hourly scanInbox / daily autopilot triggers until someone re-authorizes in the editor.
-  var me=[String(AUTOPILOT.DIGEST_TO||'').toLowerCase()].concat((GmailApp.getAliases()||[]).map(function(a){ return String(a).toLowerCase(); })).filter(String);
-  var hits={};                                                               // invoice # → earliest Date it was sent
-  GmailApp.search('in:sent filename:pdf subject:invoice newer_than:'+days+'d',0,SENT_DATES.MAX_THREADS).forEach(function(th){
+  var me=myAddresses_(), orig={}, rems={};
+  GmailApp.search('in:sent subject:invoice newer_than:'+days+'d',0,SENT_DATES.MAX_THREADS).forEach(function(th){
     th.getMessages().forEach(function(msg){
-      var from=String(msg.getFrom()||'').toLowerCase(); if(me.length && !me.some(function(e){ return from.indexOf(e)>=0; })) return;
-      if(msg.isDraft && msg.isDraft()) return;
-      var nums=msg.getAttachments({includeInlineImages:false}).map(function(a){ return sentInvoiceNumbers_(a.getName()); }).filter(String); if(!nums.length) return;
-      if(!isOriginalInvoiceEmail_(msg.getPlainBody())) return;
-      var d=msg.getDate(); nums.forEach(function(n){ if(!hits[n] || d<hits[n]) hits[n]=d; }); }); });
-  var out=[];
-  Object.keys(hits).forEach(function(n){ var r=X.byInv[n]; if(r==null) return;
-    if(String(X.disp[r][cSent]||'').trim()) return;                          // already has a sent date — never overwrite
-    var iso=isoDay_(hits[n]); out.push(n+' → '+iso); if(!preview) X.sh.getRange(r+1,cSent+1).setValue(iso); });
-  if(!preview){ if(first) pr.setProperty('SENT_DATES_BACKFILLED',isoDay_(new Date())); if(out.length) bustCache_(); }
-  return 'Invoice Sent Date: '+(preview?'WOULD stamp ':'stamped ')+out.length+' invoice'+(out.length===1?'':'s')+' (looked back '+days+' days)'+(out.length?': '+out.join(', '):'')+'.';
+      if((msg.isDraft && msg.isDraft()) || !fromMe_(msg,me)) return;
+      var body=msg.getPlainBody(), kind=isOriginalInvoiceEmail_(body)?'orig':(isReminderEmail_(body)?'rem':''); if(!kind) return;
+      var nums=invoiceNumsIn_(msg); if(!nums.length) return;
+      var d=msg.getDate();
+      nums.forEach(function(n){ if(kind==='orig'){ if(!orig[n] || d<orig[n].d) orig[n]={d:d, thread:th.getId()}; }
+        else (rems[n]=rems[n]||{})[msg.getId()]=d; }); }); });
+  var drafts={}; try{ drafts=pendingReminderDrafts_(); }catch(e){}
+  var cellAt=function(r,c){ var v=(c>=0 && X.vals[r])?X.vals[r][c]:''; return v==null?'':v; }, dispAt=function(r,c){ return String((c>=0 && X.disp[r] && X.disp[r][c]!=null)?X.disp[r][c]:'').trim(); };
+  var writes=[], out={sent:[],thread:[],rem:[],draft:[]};
+  Object.keys(X.byInv).forEach(function(n){ var r=X.byInv[n], o=orig[n], rm=rems[n], dr=drafts[n];
+    if(o && !dispAt(r,cSent)){ writes.push([r,cSent,isoDay_(o.d)]); out.sent.push(n+' → '+isoDay_(o.d)); }
+    if(o && C.invThread>=0 && !String(cellAt(r,C.invThread)).trim()){ writes.push([r,C.invThread,o.thread]); out.thread.push(n); }
+    if(rm && C.lastReminder>=0){ var lastIso=dispToIso_(dispAt(r,C.lastReminder))||'';
+      var newer=Object.keys(rm).map(function(k){ return isoDay_(rm[k]); }).filter(function(x){ return !lastIso || x>lastIso; }).sort();
+      if(newer.length){ var newest=newer[newer.length-1];
+        writes.push([r,C.lastReminder,newest]); writes.push([r,C.remindersSent,(Number(cellAt(r,C.remindersSent))||0)+newer.length]);
+        if(cRem>=0 && !String(cellAt(r,cRem)).trim()) writes.push([r,cRem,'X']);
+        out.rem.push(n+' → '+newest+' (+'+newer.length+')'); } }
+    if(C.reminderDraft>=0){ var cur=dispToIso_(dispAt(r,C.reminderDraft))||'';
+      if(dr && cur!==dr.day){ writes.push([r,C.reminderDraft,dr.day]); out.draft.push(n+' waiting'); }
+      else if(!dr && cur){ writes.push([r,C.reminderDraft,'']); out.draft.push(n+' cleared'); } } });
+  if(!preview){ writes.forEach(function(w){ X.sh.getRange(w[0]+1,w[1]+1).setValue(w[2]); });
+    if(first) pr.setProperty('SENT_DATES_BACKFILLED',isoDay_(new Date())); if(writes.length) bustCache_(); }
+  var verb=preview?'WOULD ':'';
+  return 'Invoice mail (looked back '+days+' days): '+verb+'sent dates '+out.sent.length+(out.sent.length?' ['+out.sent.join(', ')+']':'')
+    +' · threads '+out.thread.length+' · reminders '+out.rem.length+(out.rem.length?' ['+out.rem.join(', ')+']':'')
+    +' · drafts '+out.draft.length+(out.draft.length?' ['+out.draft.join(', ')+']':'')+'.';
+}
+
+/* ✉ Reminders in the ORIGINAL invoice thread (Chad, 2026-12-04). A reminder is a reply in the thread the invoice went out in:
+   To/Cc = the original email's recipients without you, In-Reply-To/References = the original message, and the original
+   PDFs (invoice, approved PO, tally sheet) copied onto it so they're on the reminder itself. Built once through the Gmail API
+   with this script's own sign-in (ScriptApp.getOAuthToken: no new permission). GmailApp's reply-all can't be used: on your
+   own sent email it puts you in To, and editing the draft afterwards can unhook it from the thread.
+   Schedule (daily autopilot): 1st reminder FIRST_AFTER_DAYS after the invoice email went out (FIRST_MODE),
+   then a new draft REPEAT_EVERY_DAYS after the last reminder actually went out — never while one is still waiting in Drafts. */
+var REMIND={ FIRST_AFTER_DAYS:7, REPEAT_EVERY_DAYS:7, FIRST_MODE:'send', REPEAT_MODE:'draft', REATTACH:true };
+var GMAIL_API='https://gmail.googleapis.com';
+function gmailApiCheck(){ var r=UrlFetchApp.fetch(GMAIL_API+'/gmail/v1/users/me/profile',{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true});
+  var msg='Gmail API '+r.getResponseCode()+': '+String(r.getContentText()).slice(0,300); Logger.log(msg); return msg; }
+function findOriginalInvoiceMsg_(inv,threadId){
+  var me=myAddresses_(), pick=function(th){ var best=null;
+    th.getMessages().forEach(function(m){ if((m.isDraft && m.isDraft()) || !fromMe_(m,me)) return; if(invoiceNumsIn_(m).indexOf(inv)<0) return;
+      if(!isOriginalInvoiceEmail_(m.getPlainBody())) return; if(!best || m.getDate()<best.getDate()) best=m; });
+    return best; };
+  if(threadId){ try{ var th=GmailApp.getThreadById(threadId); if(th){ var m0=pick(th); if(m0) return m0; } }catch(e){} }
+  var best=null; GmailApp.search('in:sent subject:"Invoice # '+inv+'"',0,20).forEach(function(th){ var m=pick(th); if(m && (!best || m.getDate()<best.getDate())) best=m; });
+  return best; }
+function addrList_(s,me){ var out=[], seen={};
+  String(s||'').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).forEach(function(p){ p=p.trim(); if(!p) return;
+    var e=String((p.match(/<([^>]+)>/)||[])[1]||p).trim().toLowerCase(); if(!e || seen[e] || me.indexOf(e)>=0) return; seen[e]=1; out.push(p); });
+  return out; }
+function mimeWord_(t){ t=String(t||''); return /^[\x20-\x7e]*$/.test(t)?t:'=?UTF-8?B?'+Utilities.base64Encode(Utilities.newBlob(t).getBytes())+'?='; }
+function b64Lines_(bytes){ return Utilities.base64Encode(bytes).replace(/.{76}/g,'$&\r\n'); }
+function buildReplyMime_(o){
+  var b='rev'+Utilities.getUuid().replace(/-/g,''), L=['To: '+o.to.join(', ')];
+  if(o.cc.length) L.push('Cc: '+o.cc.join(', '));
+  L.push('Subject: '+mimeWord_(o.subject));
+  if(o.inReplyTo){ L.push('In-Reply-To: '+o.inReplyTo); L.push('References: '+o.references); }
+  L.push('MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="'+b+'"','','--'+b,'Content-Type: text/plain; charset="UTF-8"','Content-Transfer-Encoding: base64','',b64Lines_(Utilities.newBlob(o.body).getBytes()));
+  o.attachments.forEach(function(a){ var nm=mimeWord_(String(a.getName()||'attachment.pdf').replace(/"/g,''));
+    L.push('--'+b,'Content-Type: '+(a.getContentType()||'application/octet-stream')+'; name="'+nm+'"','Content-Disposition: attachment; filename="'+nm+'"','Content-Transfer-Encoding: base64','',b64Lines_(a.getBytes())); });
+  L.push('--'+b+'--',''); return L.join('\r\n'); }
+function gmailUpload_(path,meta,mime){
+  var b='meta'+Utilities.getUuid().replace(/-/g,'');
+  var payload='--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+b+'\r\nContent-Type: message/rfc822\r\n\r\n'+mime+'\r\n--'+b+'--';
+  var r=UrlFetchApp.fetch(GMAIL_API+'/upload/gmail/v1/users/me/'+path+'?uploadType=multipart',{method:'post', contentType:'multipart/related; boundary='+b, payload:payload, headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}, muteHttpExceptions:true});
+  var code=r.getResponseCode(), j={}; try{ j=JSON.parse(r.getContentText()||'{}'); }catch(e){}
+  if(code>=300) throw new Error('Gmail API '+code+': '+String((j.error&&j.error.message)||r.getContentText()).slice(0,240));
+  return j; }
+/* Make one reminder for invoice x: mode 'draft' (waits in Gmail ▸ Drafts) or 'send'. Returns {ok,…} or {ok:false, reason}. */
+function remindInvoice_(x,mode,why){
+  var inv=String(x.inv||'').trim(); if(!inv) return {ok:false, reason:'no-invoice', error:'Only invoices get reminders here.'};
+  var orig=findOriginalInvoiceMsg_(inv,x.invThread);
+  if(!orig) return {ok:false, reason:'no-thread', error:'The original invoice email for #'+inv+' is not in your Sent mail.'};
+  var me=myAddresses_(), to=addrList_(orig.getTo(),me), cc=addrList_(orig.getCc(),me);
+  if(!to.length){ to=cc; cc=[]; } if(!to.length) return {ok:false, reason:'no-recipients', error:'The original email for #'+inv+' has no recipient besides you.'};
+  var mid=String(orig.getHeader('Message-ID')||'').trim(), refs=String(orig.getHeader('References')||'').trim();
+  var subj=String(orig.getSubject()||''); if(!/^re:/i.test(subj)) subj='Re: '+subj;
+  var atts=REMIND.REATTACH?orig.getAttachments({includeInlineImages:false}).filter(function(a){ return /\.pdf$/i.test(a.getName()) || a.getContentType()==='application/pdf'; }):[];
+  var mime=buildReplyMime_({to:to, cc:cc, subject:subj, inReplyTo:mid, references:(refs?refs+' ':'')+mid, body:apReminderEmail_(x,'signature').body, attachments:atts});
+  var tid=orig.getThread().getId(), res=(mode==='send')?gmailUpload_('messages/send',{threadId:tid},mime):gmailUpload_('drafts',{message:{threadId:tid}},mime);
+  markReminder_(inv,mode,tid);
+  try{ apLogWrite_(inv.toLowerCase(), new Date(), mode==='send'?'reminder sent':'reminder draft', inv+(why?' · '+why:'')); }catch(e){}
+  return {ok:true, mode:mode, threadId:tid, subject:subj, to:to, cc:cc, attachments:atts.map(function(a){ return a.getName(); }), id:String(res.id||'')};
+}
+function markReminder_(inv,mode,tid){
+  var X=trackerIndex_(); if(!X) return; var r=X.byInv[inv]; if(r==null) return;
+  var C=ensureTrackerCols_(X,REMINDER_COLS), cRem=col_(X.m,A.reminder), day=isoDay_(new Date());
+  var cur=function(c){ var v=(c>=0 && X.vals[r])?X.vals[r][c]:''; return v==null?'':v; }, set=function(c,v){ if(c>=0) X.sh.getRange(r+1,c+1).setValue(v); };
+  if(cRem>=0 && !String(cur(cRem)).trim()) set(cRem,'X');                       // card moves to Reminded
+  if(tid && !String(cur(C.invThread)).trim()) set(C.invThread,tid);
+  if(mode==='send'){ set(C.lastReminder,day); set(C.remindersSent,(Number(cur(C.remindersSent))||0)+1); set(C.reminderDraft,''); }
+  else set(C.reminderDraft,day);
+}
+/* Is a reminder due for x today? → null, {skip:'waiting'|'noEmail'} or {mode, why}. */
+function reminderDue_(x,drafts,today,log){
+  var inv=String(x.inv||'');
+  if(drafts ? drafts[inv] : x.reminderDraft) return {skip:'waiting'};
+  if(!x.sentDate) return {skip:'noEmail'};
+  if(String(x.reminderSent)!=='Yes' && !x.lastReminder){ var d=dayDiff_(x.sentDate,today);
+    return d>=REMIND.FIRST_AFTER_DAYS ? {mode:REMIND.FIRST_MODE, why:'1st reminder, '+d+' days after the invoice email'} : null; }
+  var lg=log&&log[inv.toLowerCase()], last=x.lastReminder || (lg?isoDay_(lg):'') || x.stageSince || x.sentDate, dl=dayDiff_(last,today);
+  return dl>=REMIND.REPEAT_EVERY_DAYS ? {mode:REMIND.REPEAT_MODE, why:'reminder '+((Number(x.remindersSent)||1)+1)+', '+dl+' days after the last one'} : null;
+}
+/* "Send reminder" / "Remind again" on the site → one draft in the original thread (never sent from here). */
+function remindAction_(p){
+  var inv=String(p.inv||'').trim(), x=getSummary_().rows.filter(function(r){ return String(r.inv||'').trim()===inv; })[0];
+  if(!x) return {ok:false, reason:'not-found', error:'Invoice #'+inv+' is not on the tracker.'};
+  if(!p.force){ var dr=pendingReminderDrafts_()[inv]; if(dr) return {ok:false, reason:'draft-waiting', day:dr.day, error:'A reminder draft for #'+inv+' is already waiting in Gmail ▸ Drafts.'}; }
+  try{ return remindInvoice_(x,'draft','button'); }catch(e){ return {ok:false, reason:'error', error:String(e&&e.message||e)}; }
 }
 
 /* PO Request label (2026.10.05-1): every run puts "Billing/PO Requests" on our own PO Request emails — the drafts the

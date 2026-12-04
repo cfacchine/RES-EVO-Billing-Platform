@@ -220,6 +220,11 @@ table.data tbody tr.is-draft>td,table.data tbody tr.is-draft:hover>td{background
 .pipe-note{font-size:11px;line-height:1.35;color:var(--text);background:var(--card-2);border:1px solid var(--line-2);border-radius:6px;padding:3px 7px;margin:0 0 7px} .pipe-note .k{color:var(--muted);font-weight:700}
 .pipe-call{font-size:11px;font-weight:700;line-height:1.35;color:#c5221f;background:color-mix(in srgb,#d93025 8%,transparent);border:1px solid color-mix(in srgb,#d93025 30%,transparent);border-radius:6px;padding:3px 7px;margin:0 0 7px} .pipe-call a{color:inherit}
 .pipe-noteform{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 7px} .pipe-noteform input{flex:1 1 100%;min-width:0;font:inherit;font-size:12px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text)} .pipe-noteform input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 2px color-mix(in srgb,var(--green) 18%,transparent)}
+.pipe-rem{font-size:11px;line-height:1.4;color:var(--text);background:var(--card-2);border:1px solid var(--line-2);border-radius:6px;padding:3px 7px;margin:0 0 7px}
+.pipe-rem.muted{color:var(--muted)} .pipe-rem.due{color:#c5221f;font-weight:600;background:color-mix(in srgb,#d93025 6%,transparent);border-color:color-mix(in srgb,#d93025 30%,transparent)}
+.pipe-rem.draft{color:#8a5100;font-weight:600;background:color-mix(in srgb,#f0a020 11%,transparent);border-color:color-mix(in srgb,#d98a00 45%,transparent)}
+.pipe-rem .rd{font-weight:800;padding:0 4px;border-radius:4px;white-space:nowrap} .pipe-rem .rd.ok{background:var(--card)} .pipe-rem .rd.warn{color:#9a5b00;background:color-mix(in srgb,#f0a020 20%,transparent)} .pipe-rem .rd.late{color:#c5221f;background:color-mix(in srgb,#d93025 13%,transparent)}
+.pipe-days.unsent .pd-n{font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;padding-top:1px}
 .pipe-paidm{padding:2px 2px 4px}
 .pipe-paidm .pm-row{display:grid;grid-template-columns:auto 1fr auto;column-gap:6px;font-size:11.5px;padding:5px 2px;border-bottom:1px dashed var(--line-2)}
 .pipe-paidm .pm-inv{font-weight:700;font-variant-numeric:tabular-nums} .pipe-paidm .pm-who{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pipe-paidm .pm-amt{font-weight:700;text-align:right;font-variant-numeric:tabular-nums} .pipe-paidm .pm-d{grid-column:1 / -1;font-size:10.5px;color:var(--muted-2)}
@@ -736,7 +741,7 @@ const SAMPLE = [
   ["50425","2026-02-24",1462.50,"No","","No","","EQT - Big 177 - Roustabout - Fleet # 13"],
   ["50426","2026-02-26",6050.00,"Yes","","No","","EQT - Teamwork - Rig Down - Fleet # 13"]
 ];
-const COLS = ["inv","date","amount","signed","poReq","poAssigned","reminderSent","notes","paid","po","invoiceStatus","lineItems","unit","operator","location","disc","fleet","contactName","contactEmail","contactPhone","paidDate","sentDate","pdfUrl","poPdf","sgnPdf","start","end","draft","poReqPdf","invPdf","stage","stageSince","lastContact"];
+const COLS = ["inv","date","amount","signed","poReq","poAssigned","reminderSent","notes","paid","po","invoiceStatus","lineItems","unit","operator","location","disc","fleet","contactName","contactEmail","contactPhone","paidDate","sentDate","pdfUrl","poPdf","sgnPdf","start","end","draft","poReqPdf","invPdf","stage","stageSince","lastContact","invThread","lastReminder","remindersSent","reminderDraft"];
 const TODAY = (function(){ var d=new Date(); d.setHours(0,0,0,0); return d; })();   // live "today" (local midnight): Days Outstanding = today − Invoice Date (from the Billing Tracker)
 const REMIND_DAYS = 7;   // remind on invoices still open this many days after being sent for signature
 let DATA = { rows: [] };
@@ -771,7 +776,7 @@ function parseNotes(n){ n=String(n||""); var fleet=""; var fm=n.match(/Fleet\s*#
 function toRows(arr){ return arr.map(function(r,ix){ var o={}; COLS.forEach(function(c,i){o[c]=r[i];}); o.amount=Number(o.amount)||0; o.id=ix;
   var p=parseNotes(o.notes); o.operator=o.operator||p.operator; o.location=o.location||p.location; o.disc=o.disc||p.disc; o.fleet=o.fleet||p.fleet; o.unit=unitFor(o);
   o.signed=yn(o.signed); o.poAssigned=yn(o.poAssigned); o.reminderSent=yn(o.reminderSent); o.paid=yn(o.paid); o.draft=yn(o.draft);
-  o.po=o.po||""; o.invoiceStatus=o.invoiceStatus||""; o.lineItems=Array.isArray(o.lineItems)?o.lineItems:[];
+  o.po=o.po||""; o.invoiceStatus=o.invoiceStatus||""; o.remindersSent=Number(o.remindersSent)||0; o.lineItems=Array.isArray(o.lineItems)?o.lineItems:[];
   o.age=Math.max(0,Math.round((TODAY-new Date(o.date+"T00:00:00"))/86400000)); o.bucket=ageBucket(o.age);
   o.sigAge = o.sentDate ? Math.max(0,Math.round((TODAY-new Date(o.sentDate+"T00:00:00"))/86400000)) : o.age;   // days since sent for signature
   return o; }); }
@@ -1587,6 +1592,7 @@ function initPipeDnD(host){
 function dayNum(v){ v=String(v||"").trim(); if(!v) return null; var m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   var d=m?new Date(+m[1],+m[2]-1,+m[3]):new Date(v); if(isNaN(d.getTime())) return null; d.setHours(0,0,0,0); return d; }
 function stageSince(x){ var st=pipeStage(x), stored=String(x.stage||"").toLowerCase().replace(/[^a-z]/g,"");
+  if(st==="invoiced" && dayNum(x.sentDate)) return {d:dayNum(x.sentDate), est:false, sent:true};   // Invoiced = days since the invoice email went out (Chad, 2026-12-04)
   if(stored===st && dayNum(x.stageSince)) return {d:dayNum(x.stageSince), est:false};
   if(stored && stored!==st) return {d:TODAY, est:false};
   var v = st==="paid" ? (x.paidDate||x.sentDate||x.date) : (st==="invoiced"||st==="reminded"||st==="signed") ? (x.sentDate||x.date) : x.date;
@@ -1598,8 +1604,10 @@ var MONTH_NAMES=["January","February","March","April","May","June","July","Augus
 function stageDays(x){ return Math.max(0,Math.round((TODAY-stageSince(x).d)/86400000)); }
 function slaLevel(stage,n){ var t=PIPE_SLA[stage]; if(!t) return ""; return n>=t[1]?"late":(n>=t[0]?"warn":"ok"); }
 function mdy(d){ return (d.getMonth()+1)+"/"+d.getDate()+"/"+String(d.getFullYear()).slice(2); }
-function stageDaysBadge(x,label,stage){ var s=stageSince(x), n=Math.max(0,Math.round((TODAY-s.d)/86400000)), lv=slaLevel(stage,n), t=PIPE_SLA[stage];
-  var tip=n+" day"+(n===1?"":"s")+" in "+label+" (since "+mdy(s.d)+(s.est?", estimated from the row's dates":"")+")"+(t?" · target under "+t[0]+" days, overdue at "+t[1]:"");
+function stageDaysBadge(x,label,stage){
+  if(stage==="invoiced" && !dayNum(x.sentDate)) return '<span class="pipe-days unsent" title="Not emailed yet. The count starts the day the invoice email goes out (your Sent mail is checked hourly)."><span class="pd-l">not</span><span class="pd-n">sent</span></span>';
+  var s=stageSince(x), n=Math.max(0,Math.round((TODAY-s.d)/86400000)), lv=slaLevel(stage,n), t=PIPE_SLA[stage];
+  var tip=(s.sent?n+" day"+(n===1?"":"s")+" since the invoice email went out ("+mdy(s.d)+")":n+" day"+(n===1?"":"s")+" in "+label+" (since "+mdy(s.d)+(s.est?", estimated from the row's dates":"")+")")+(t?" · target under "+t[0]+" days, overdue at "+t[1]:"");
   return '<span class="pipe-days'+(lv?" lvl-"+lv:"")+(s.est?" est":"")+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'"><span class="pd-l">days</span><span class="pd-n">'+n+'</span></span>'; }
 
 /* ---- Filters + sort (kept in this browser). Dragging is off while a filter or the days sort is on, so a saved order never drops hidden cards. ---- */
@@ -1649,6 +1657,44 @@ function callCueHtml(x,stage,n){ if(stage!=="reminded"||n<CALL_AFTER_DAYS) retur
   var cd=contactDay(x); if(cd && Math.round((TODAY-cd)/86400000)<=2) return "";      // called in the last 2 days → no nag
   var f=fleetRec(x.fleet)||{}, name=x.contactName||f.name||"the supervisor", ph=String(x.contactPhone||f.phone||"").trim();
   return '<div class="pipe-call" title="'+n+' days in Reminded. A call usually gets it signed within a day.">📞 Call '+esc(name)+(ph?' · <a href="tel:'+esc(ph.replace(/[^\d+]/g,""))+'" onclick="event.stopPropagation()">'+esc(ph)+'</a>':' · no phone on file')+'</div>'; }
+/* ---- Reminders in the ORIGINAL invoice thread (Chad, 2026-12-04). Schedule lives in REMIND in the .gs; keep these in step. ---- */
+var PIPE_REMIND={first:7, repeat:7};
+function md(d){ return (d.getMonth()+1)+"/"+d.getDate(); }
+function addDays(d,n){ var c=new Date(d.getTime()); c.setDate(c.getDate()+n); return c; }
+function daysSince(d){ return Math.max(0,Math.round((TODAY-d)/86400000)); }
+function isoToday(){ return TODAY.getFullYear()+"-"+("0"+(TODAY.getMonth()+1)).slice(-2)+"-"+("0"+TODAY.getDate()).slice(-2); }
+function reminderLineHtml(x,stage){
+  if(stage!=="invoiced" && stage!=="reminded") return "";
+  var dr=dayNum(x.reminderDraft);
+  if(dr) return '<div class="pipe-rem draft" title="Made '+mdy(dr)+' in the original invoice thread. Send it from Gmail ▸ Drafts; the count resets when it goes out.">✉ Reminder draft waiting in Gmail since '+md(dr)+'</div>';
+  if(stage==="invoiced"){
+    var s=dayNum(x.sentDate); if(!s) return '<div class="pipe-rem muted">✉ Not emailed yet · reminders start once the invoice email goes out</div>';
+    var n=daysSince(s), left=PIPE_REMIND.first-n;
+    if(left<=0) return '<div class="pipe-rem due">🔔 1st reminder due · goes out on its own at the next 7 AM run</div>';
+    return '<div class="pipe-rem">🔔 1st reminder goes out on its own <b>'+md(addDays(s,PIPE_REMIND.first))+'</b> · in '+left+' day'+(left===1?'':'s')+'</div>'; }
+  var l=dayNum(x.lastReminder), cnt=x.remindersSent||0;
+  if(!l) return '<div class="pipe-rem muted">🔔 No reminder on file as sent · next draft at the 7 AM run</div>';
+  var nl=daysSince(l), lv=nl>=PIPE_REMIND.repeat?"late":(nl>=PIPE_REMIND.repeat-2?"warn":"ok");
+  return '<div class="pipe-rem" title="Last reminder went out '+mdy(l)+'. A new draft is made '+PIPE_REMIND.repeat+' days after the last one goes out.">🔔 Last reminder <span class="rd '+lv+'">'+nl+' day'+(nl===1?'':'s')+' ago</span> ('+md(l)+')'+(cnt?' · '+cnt+' sent':'')
+    +' · '+(nl>=PIPE_REMIND.repeat?'next draft at 7 AM':'next draft '+md(addDays(l,PIPE_REMIND.repeat)))+'</div>';
+}
+function openGmailDrafts(){ window.open("https://mail.google.com/mail/"+(AUTH_EMAIL?"?authuser="+encodeURIComponent(AUTH_EMAIL):"")+"#drafts","_blank"); }
+/* "Send reminder" / "Remind again": the backend makes ONE draft reply in the original invoice thread — To/Cc = the invoice
+   email's recipients (without you), original PDFs attached. Nothing is sent from here. No original email on file → old flow. */
+async function remindThread(id,force){
+  var x=DATA.rows.find(function(r){ return r.id===id; }); if(!x) return;
+  if(!(LIVE&&CONFIG.EXEC_URL)) return reminder(id,{legacy:true});
+  toast("Making the reminder in the original #"+x.inv+" email thread…");
+  var res; try{ res=await postToSheet({action:"remind",payload:{inv:x.inv,force:!!force}}); }catch(e){ if(e&&e.auth) throw e; toast("Couldn’t reach the sheet to make the reminder","warn"); return; }
+  if(res&&res.ok){ x.reminderSent="Yes"; x.reminderDraft=isoToday(); if(res.threadId) x.invThread=res.threadId; renderDash(); renderTracker();
+    choicePopup("Reminder draft ready","Reply in the original invoice thread:\n"+(res.subject||"")+"\n\nTo: "+(res.to||[]).join(", ")+"\nCc: "+(res.cc||[]).length+" people, same as the invoice email\nAttached: "+((res.attachments||[]).join(", ")||"none")+"\n\nNothing was sent. Review it in Gmail ▸ Drafts and hit Send.",
+      [{label:"Open Gmail drafts",primary:true,fn:openGmailDrafts}]); return; }
+  if(res&&res.reason==="draft-waiting"){ var dd=dayNum(res.day);
+    choicePopup("A reminder is already waiting","There's already a reminder draft for #"+x.inv+" in Gmail ▸ Drafts"+(dd?" (made "+md(dd)+")":"")+". Send that one, or make another.",
+      [{label:"Open Gmail drafts",primary:true,fn:openGmailDrafts},{label:"Make another",fn:function(){ remindThread(id,true); }}]); return; }
+  if(res&&res.reason==="no-thread"){ toast("The original #"+x.inv+" invoice email isn’t in Sent mail, so this one is a new email","warn"); return reminder(id,{legacy:true}); }
+  toast("Reminder not made: "+((res&&res.error)||"no reply from the sheet"),"warn");
+}
 function noteFormHtml(x){ return '<div class="pipe-noteform" onclick="event.stopPropagation()"><input id="pnote-'+x.id+'" maxlength="200" placeholder="e.g. Called Ryan, signing today" onkeydown="if(event.key===\'Enter\'){saveNote('+x.id+')}else if(event.key===\'Escape\'){closeNote('+x.id+')}"><button class="pipe-btn primary" onclick="saveNote('+x.id+')">Save</button><button class="pipe-btn" onclick="closeNote('+x.id+')">Cancel</button></div>'; }
 function openNote(id){ noteOpen={}; noteOpen[id]=1; renderPipeline(); setTimeout(function(){ var i=document.getElementById("pnote-"+id); if(i) i.focus(); },30); }
 function closeNote(id){ delete noteOpen[id]; renderPipeline(); }
@@ -1687,7 +1733,7 @@ function renderPipeline(){
         +'<div class="pipe-dd"><b>'+esc(x.disc||"—")+'</b> · <span class="pipe-dd-k">DOS</span> <b>'+esc(dosText(x))+'</b></div>'
         +'<div class="pipe-meta">'+starBtn(x)+esc(x.inv||x.poReq||"—")+' · Fleet '+esc(x.fleet||"—")+' · <a href="#" class="pipe-notelink" title="Log a call or note on this job" onclick="event.stopPropagation();openNote('+x.id+');return false;">✎ Note</a></div>'
         +(x.inboxFlag?'<div class="pipe-flag">📎 '+esc(x.inboxFlag)+'</div>':'')
-        +callCueHtml(x,s.key,n)+lastContactHtml(x)+(noteOpen[x.id]?noteFormHtml(x):'')
+        +reminderLineHtml(x,s.key)+callCueHtml(x,s.key,n)+lastContactHtml(x)+(noteOpen[x.id]?noteFormHtml(x):'')
         +'<div class="pipe-acts">'+acts+'</div>'
         +(op?'<div class="pipe-exp">'+expInner(x, btnOpen(x.id)+btnRem(x.id))+'</div>':'')
         +stageDaysBadge(x,s.label,s.key)
@@ -2301,8 +2347,9 @@ async function emailDraft(v){
 function openGmail(to,cc,su,body){ var au=AUTH_EMAIL?("&authuser="+encodeURIComponent(AUTH_EMAIL)):""; window.open("https://mail.google.com/mail/?view=cm&fs=1"+au+"&to="+encodeURIComponent(to)+"&cc="+encodeURIComponent(cc.join(","))+"&su="+encodeURIComponent(su)+"&body="+encodeURIComponent(body),"_blank"); }
 
 /* Feature 3: reminder email for a tracked row */
-async function reminder(id){
+async function reminder(id,opts){
   var x=DATA.rows.find(function(r){return r.id===id;}); if(!x) return;
+  if(!(opts&&opts.legacy) && x.inv && x.signed!=="Yes" && !isPaid(x)) return remindThread(id);   // signature reminders reply in the original thread
   var rec=contactForRow(x)||{email:""}; var to=rec.email, cc=EMAIL_CC.reminder.filter(function(e){return e.toLowerCase()!==(to||"").toLowerCase();});
   var unit=x.unit==="755"?"Equipment Service (755)":"Operations (765)";
   var docLabel=x.inv?("Invoice # "+x.inv):("PO Request # "+(x.poReq||""));
