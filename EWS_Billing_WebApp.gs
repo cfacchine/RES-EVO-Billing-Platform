@@ -1,7 +1,7 @@
 /* ==== VERSION 2026.10.16-1 · built 2026-10-16 · linkDriveFiles keeps a row's current link while that file is still on Drive, otherwise picks the NEWEST copy (it used to pick A→Z = the oldest date, which swapped POR-32/35/37/38 back to stale PO Requests); saving a document now really replaces the earlier copy (the old-copy search used the 6-digit POR # and missed the 5-digit file names, so superseded copies piled up); 0 · Inbox reads underscore names like "signed Invoice_500495.pdf"; reminder header line only shown past the original request; autopilot reminder drafts use the ONE reminder template (same as the site's Reminder button: plain text, "*** PLEASE SIGN AND RETURN ***", "{d} days outstanding" line, Chad's signature; no PAST DUE wording, no HTML banner); Gmail auto-file labels use the Billing labels (filed → Billing/History, needs review → Billing/Customer Replies) and PO Request drafts + sent get Billing/PO Requests; a customer reply whose PDF doesn't read as our invoice but whose subject / file name names a tracker invoice goes to review instead of being skipped (51334 signed return); Morgan's AP submission emails (to accountspayableEWS, cc Chad, invoice # + PO #) auto-mark Signed invoices Paid; a PDF named/laid out as a customer PO is judged as a PO even if it quotes our invoice #, and an unknown PO says 'not on the tracker'; emails the old subject-only scanner filed are re-verified; a customer's reply to our 'SIGN, DATE, and REPLY ALL' email counts as a signed return; summary sends PO Request + Invoice PDFs separately; 6-digit invoice #s (510078) recognised; 0 · Inbox opens each PDF before filing it as a customer PO / signed invoice (POR-37 fix); Gmail auto-file opens + verifies each PDF before filing (customer POs, signed invoices); Mark PO received works on rows with no invoice # ==== */
 /*  ↑ Compare this line with the top of the file on GitHub before you paste/deploy. If they differ, you have an
     old copy. Anyone changing this file: bump CODE_VERSION + CODE_BUILT below AND this line (YYYY.MM.DD-n). */
-var CODE_VERSION='2026.12.04-7', CODE_BUILT='2026-12-04';
+var CODE_VERSION='2026.12.09-1', CODE_BUILT='2026-12-09';
 function whatVersion(){ var v='EWS_Billing_WebApp.gs version '+CODE_VERSION+' (built '+CODE_BUILT+')'; Logger.log(v); return v; }   // Run ▸ whatVersion
 
 /*************************************************************************************************
@@ -272,16 +272,17 @@ function doPost(e){
 
 /* ============================ SUMMARY ============================ */
 function getSummary_(){
-  var ss=SpreadsheetApp.openById(BOOK_ID), out=[];
+  var ss=SpreadsheetApp.openById(BOOK_ID), out=[], vd=[];
   TRK_TABS.forEach(function(name){
     var sh=ss.getSheetByName(name); if(!sh||sh.getLastRow()<2) return;
     var vals=sh.getRange(1,1,sh.getLastRow(),sh.getLastColumn()).getValues();
     var hr=trackerHeaderRow_(vals); if(hr<0) return; var m=hdr_(vals[hr]);
     var ci=mapCols_(m), dc=dateDisplayCols_(sh,ci,vals.length), recs=[];
-    for(var r=hr+1;r<vals.length;r++){ var rec=summaryRow_(vals[r],ci,name,r+1,dispRow_(dc,r)); if(rec){ out.push(rec); recs.push([r,rec]); } }
+    for(var r=hr+1;r<vals.length;r++){ var rec=summaryRow_(vals[r],ci,name,r+1,dispRow_(dc,r)); if(rec){ out.push(rec); recs.push([r,rec]); }
+      else if(ci.status>=0 && isVoid_(g_(vals[r],ci.status))){ var vr=summaryRow_(vals[r],ci,name,r+1,dispRow_(dc,r),true); if(vr) vd.push(vr); } }   // Void rows: separate list, read-only on the site
     try{ trackStages_(sh,vals,hr,ci,recs); }catch(e){}                          // never let stage stamping break the summary
   });
-  return { rows:out };
+  return { rows:out, voided:vd };                                               // 2026-12-09: "voided" feeds the Billing Tracker's Show voided toggle only
 }
 
 /* ============================ PIPELINE "DAYS IN STAGE" (2026-12-04) ============================
@@ -355,11 +356,11 @@ function stageLogRows_(){
     return {ts:String(r[0]), key:String(r[1]), job:String(r[2]), unit:String(r[3]), from:String(r[4]), to:String(r[5]), since:String(r[6]), days:Number(r[7])||0}; });
 }
 /* One tracker row → the summary record the dashboard uses. _row/_tab let the dashboard patch a single record in place. */
-function summaryRow_(v,ci,name,rowNum,dd){ dd=dd||{};
+function summaryRow_(v,ci,name,rowNum,dd,allowVoid){ dd=dd||{};
       var inv=g_(v,ci.inv), amt=g_(v,ci.amount), poReq=g_(v,ci.poReq);
       if(!inv && !amt && !poReq) return null;
       var status=String(g_(v,ci.status)||'');
-      if(isVoid_(status)) return null;                                                    // M3: Void rows stay on the sheet, off the platform
+      if(isVoid_(status) && !allowVoid) return null;                                      // M3: Void rows stay on the sheet, off the platform (allowVoid: the "voided" list only)
       var paid = (paid_(g_(v,ci.paid))==='Yes' || /paid|collected/i.test(status)) ? 'Yes':'No';
       var pk = parsePack_(g_(v,ci.lines));
       return { inv:String(inv||'').trim(), date:(dd.date||fmtDate_(g_(v,ci.date))), amount:Number(amt)||0,

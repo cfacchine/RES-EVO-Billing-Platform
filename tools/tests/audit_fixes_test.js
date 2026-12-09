@@ -90,6 +90,17 @@ function load(tabs,props){
   g.autopilotRun(true); ok(mode===true,'autopilotPreview stays a dry run');
   g.autopilotRun(); ok(mode===false,'Run ▸ autopilotRun from the editor runs for real');
 }
+/* ---------- Show voided (2026-12-09) ---------- */
+{ const sh=fakeSheet('Billing Tracker',[HDR,
+    ['12/9/2026','','EWS-POR-000059','','Void','','EQT','Polecat','VOID 2026-12-09 - merged into EWS-POR-000061'],
+    ['12/9/2026','','EWS-POR-000061','','Requested','','EQT','Pale Ale','']]);
+  const g=load({'Billing Tracker':sh});
+  const res=g.getSummary_();
+  ok(res.rows.length===1 && res.rows[0].poReq==='EWS-POR-000061','summary rows still leave Void rows out');
+  ok(Array.isArray(res.voided) && res.voided.length===1 && res.voided[0].poReq==='EWS-POR-000059','summary returns Void rows in a separate "voided" list');
+  ok(/void/i.test(res.voided[0].invoiceStatus) && res.voided[0]._row===2,'voided record keeps its status and sheet row');
+  ok(String(sh._data[1][4])==='Void','reading the summary never changes a Void row');
+}
 /* ---------- C5 ---------- */
 ok(!/beusaenergy|mcf\.fund/i.test(SRC.replace(/accountspayableEWS@evolutionws\.com/g,'')),'no customer email addresses in the source (AP address for the Morgan rule excepted)');
 console.log(pass+' passed, '+fail+' failed'); process.exit(fail?1:0);
