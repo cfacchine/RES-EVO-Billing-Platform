@@ -2522,7 +2522,7 @@ function voidRowsHtml(q,fu){
     .sort(function(a,b){ return new Date(b.date)-new Date(a.date); });
   if(!rows.length) return "";
   return '<tr class="void-head"><td colspan="16" style="padding:10px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.08em;color:#b42318">VOIDED · on the sheet only · not counted anywhere</td></tr>'
-  + rows.map(function(x){ var note=String(x.notes||"").split("\n")[0];
+  + rows.map(function(x){ var note=x.voidNote||String(x.notes||"").split("\n")[0];
     return '<tr class="void-row" title="'+esc(note)+'">'
     +'<td style="text-align:center"><span class="void-badge">VOID</span></td>'
     +'<td class="mono">'+fmtDate(x.date)+'</td><td class="mono">'+(esc(x.inv)||"—")+'</td><td class="mono">'+(esc(x.poReq)||"—")+'</td><td class="mono">'+(esc(x.po)||"—")+'</td>'
