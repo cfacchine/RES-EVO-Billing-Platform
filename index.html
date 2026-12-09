@@ -336,6 +336,11 @@ table.data tbody tr.is-draft>td,table.data tbody tr.is-draft:hover>td{background
 .doc-sign .ln{border-bottom:1px solid #1a7a3e;height:24px} .doc-sign .l{margin-top:2px;margin-bottom:4px;color:#1a7a3e} .doc-sign .two{display:grid;grid-template-columns:1.6fr 1fr;gap:12px}
 .doc-footbar{border-top:2px solid #1a7a3e;margin-top:14px;padding-top:7px;display:flex;justify-content:space-between;font-size:8.5px;color:#1a7a3e;font-weight:600} .doc-footbar .r{color:#999;font-weight:500;text-align:right}
 
+.void-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;user-select:none;padding:4px 8px;border:1px solid var(--line,#e3e8e4);border-radius:8px}
+.void-toggle input{accent-color:#b42318;margin:0} .void-toggle:has(input:checked){color:#b42318;border-color:rgba(180,35,24,.35);background:rgba(180,35,24,.05)}
+.void-n{font-family:var(--mono,monospace);font-size:10.5px;opacity:.8}
+.void-row td{color:var(--muted);background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(180,35,24,.035) 8px 16px)} .void-row td.mono,.void-row td.num,.void-row td.clip{text-decoration:line-through;text-decoration-color:rgba(180,35,24,.55)}
+.void-badge{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.06em;color:#b42318;border:1px solid rgba(180,35,24,.4);border-radius:4px;padding:1px 5px;text-decoration:none}
 .tr-sel{padding:3px 4px;font-size:11px;border-radius:6px} .saved-flash{color:var(--ok);font-size:10.5px;font-weight:600;opacity:0;transition:opacity .2s} .saved-flash.on{opacity:1}
 
 .modal{position:fixed;inset:0;z-index:80;background:rgba(10,18,12,.62);display:none;align-items:flex-start;justify-content:center;padding:30px 16px;overflow:auto} .modal.open{display:flex}
@@ -511,6 +516,7 @@ table.data tbody tr.is-draft>td,table.data tbody tr.is-draft:hover>td{background
         <select id="tPaid" onchange="renderTracker()"><option value="">Paid: any</option><option value="No">Open (unpaid)</option><option value="Yes">Paid · closed</option></select>
         <select id="tSigned" onchange="renderTracker()"><option value="">Signed: any</option><option value="Yes">Signed: Yes</option><option value="No">Signed: No</option></select>
         <select id="tPO" onchange="renderTracker()"><option value="">PO: any</option><option value="Yes">PO assigned</option><option value="No">No PO</option></select>
+        <label class="void-toggle" title="Voided entries stay on the sheet marked Void. Show them here, read-only — they never count in totals, the Pipeline or Collections."><input type="checkbox" id="tVoid" onchange="setShowVoid(this.checked)"> Show voided<span id="tVoidN" class="void-n"></span></label>
       </div>
       <div class="tablewrap"><table class="data">
         <thead><tr><th style="width:26px"></th><th>Date</th><th>Invoice #</th><th>PO Request #</th><th>Customer PO #</th><th>Operator</th><th>Fleet #</th><th>Location</th><th>Category</th><th>Unit</th><th class="r">Amount</th><th style="width:60px">Paid</th><th style="width:62px">Signed</th><th style="width:56px">PO</th><th style="width:74px">Reminder</th><th style="width:78px"></th></tr></thead>
@@ -744,7 +750,7 @@ const SAMPLE = [
 const COLS = ["inv","date","amount","signed","poReq","poAssigned","reminderSent","notes","paid","po","invoiceStatus","lineItems","unit","operator","location","disc","fleet","contactName","contactEmail","contactPhone","paidDate","sentDate","pdfUrl","poPdf","sgnPdf","start","end","draft","poReqPdf","invPdf","stage","stageSince","lastContact","invThread","lastReminder","remindersSent","reminderDraft"];
 const TODAY = (function(){ var d=new Date(); d.setHours(0,0,0,0); return d; })();   // live "today" (local midnight): Days Outstanding = today − Invoice Date (from the Billing Tracker)
 const REMIND_DAYS = 7;   // remind on invoices still open this many days after being sent for signature
-let DATA = { rows: [] };
+let DATA = { rows: [], voided: null };   // voided: Void rows from the sheet (Billing Tracker › Show voided only); null = backend doesn't send them yet
 let LIVE = false;
 let LIVE_PAID = false;   // true once the deployed backend returns a "paid" field (redeploy required)
 let RECORDS = {};        // in-memory line-item store for records generated this session (Feature 2)
@@ -802,7 +808,7 @@ function paintCached(){
   try{
     var c=JSON.parse(localStorage.getItem("revo-sum")||"null");
     if(!c||!Array.isArray(c.rows)||!c.rows.length) return false;
-    ingestRows(c.rows); LIVE=true;                        // edits made in the meantime still go to the sheet
+    ingestRows(c.rows); if(Array.isArray(c.voided)) DATA.voided=c.voided; LIVE=true;   // edits made in the meantime still go to the sheet
     var mins=Math.max(0,Math.round((Date.now()-(c.t||0))/60000));
     setStatus("is-wait","Last copy ("+(mins<1?"just now":mins<60?mins+" min ago":Math.round(mins/60)+" h ago")+") · refreshing…");
     demoOff(); renderAll(); return true;
@@ -828,7 +834,8 @@ async function loadData(manual){
     try{
       var j=await execGet("action=summary"+(manual?"&fresh=1":""));   // manual Refresh skips the server cache
       if(j&&j.rows){ ingestRows(j.rows);
-        try{ localStorage.setItem("revo-sum", JSON.stringify({t:Date.now(), rows:j.rows})); }catch(e){}   // #4: keep a copy for an instant next open
+        DATA.voided=Array.isArray(j.voided)?j.voided:null;                                   // 2026-12-09: Show voided
+        try{ localStorage.setItem("revo-sum", JSON.stringify({t:Date.now(), rows:j.rows, voided:DATA.voided})); }catch(e){}   // #4: keep a copy for an instant next open
         LIVE=true; _failN=0; setStatus("is-live","Live · sheet"); demoOff(); renderAll(); _loading=false;   // paint the sheet immediately — don't block the dashboard on the config fetches
         loadLiveConfig().then(function(){ renderAll(); });   // rates / directory / operator+disc lists / CC lists load in parallel in the background, then one refresh
         if(manual) toast("Refreshed from the live sheet"); return; }
@@ -2497,7 +2504,31 @@ function renderTracker(){
     +'<td style="white-space:nowrap"><span class="saved-flash" id="flash-'+x.id+'" title="Saved">✓</span> <button title="Void this entry" aria-label="Void this entry" onclick="deleteEntry('+x.id+')" style="background:none;border:0;cursor:pointer;color:#b42318;padding:4px;vertical-align:middle;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg></button></td></tr>';
     return op ? main+'<tr class="expand"><td colspan="16">'+expInner(x, btnOpen(x.id)+btnRem(x.id))+'</td></tr>' : main;
   }).join("")
+    + voidRowsHtml(q,fu)
     ||'<tr><td colspan="16" style="text-align:center;color:var(--muted);padding:26px">No matching rows.</td></tr>';
+  var vn=document.getElementById("tVoidN"); if(vn) vn.textContent=Array.isArray(DATA.voided)&&DATA.voided.length?"("+DATA.voided.length+")":"";
+}
+/* Show voided (2026-12-09): Void rows from the sheet, read-only, after the live rows. They never enter DATA.rows,
+   so totals, the Pipeline, Collections and the dashboard are untouched. Choice is remembered on this browser. */
+var SHOW_VOID=(function(){ try{ return localStorage.getItem("revo-showvoid")==="1"; }catch(e){ return false; } })();
+function setShowVoid(on){ SHOW_VOID=!!on; try{ localStorage.setItem("revo-showvoid",on?"1":"0"); }catch(e){}
+  if(on && !Array.isArray(DATA.voided)) toast("Voided entries need the latest backend — redeploy the Apps Script web app (new version)","warn");
+  renderTracker(); }
+function voidRowsHtml(q,fu){
+  var cb=document.getElementById("tVoid"); if(cb) cb.checked=SHOW_VOID;
+  if(!SHOW_VOID || !Array.isArray(DATA.voided)) return "";
+  var rows=DATA.voided.filter(function(x){ if(fu && String(x.unit)!==fu) return false;
+    if(q){ var hay=(x.inv+" "+x.poReq+" "+x.location+" "+x.operator).toLowerCase(); if(hay.indexOf(q)<0) return false; } return true; })
+    .sort(function(a,b){ return new Date(b.date)-new Date(a.date); });
+  if(!rows.length) return "";
+  return '<tr class="void-head"><td colspan="16" style="padding:10px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.08em;color:#b42318">VOIDED · on the sheet only · not counted anywhere</td></tr>'
+  + rows.map(function(x){ var note=String(x.notes||"").split("\n")[0];
+    return '<tr class="void-row" title="'+esc(note)+'">'
+    +'<td style="text-align:center"><span class="void-badge">VOID</span></td>'
+    +'<td class="mono">'+fmtDate(x.date)+'</td><td class="mono">'+(esc(x.inv)||"—")+'</td><td class="mono">'+(esc(x.poReq)||"—")+'</td><td class="mono">'+(esc(x.po)||"—")+'</td>'
+    +'<td class="clip" title="'+esc(x.operator)+'">'+esc(x.operator)+'</td><td class="mono">'+(esc(x.fleet)||"—")+'</td><td class="clip" title="'+esc(x.location)+'">'+esc(x.location)+'</td><td class="clip">'+(esc(x.disc)||"—")+'</td><td><span class="unitbadge u'+esc(x.unit)+'">'+esc(x.unit)+'</span></td>'
+    +'<td class="r num">'+money(x.amount)+'</td>'
+    +'<td colspan="5" class="void-note" style="font-size:11px;white-space:normal">'+esc(note)+'</td></tr>'; }).join("");
 }
 function toggleDraft(id){
   var row=DATA.rows.find(function(r){return r.id===id;}); if(!row) return;
