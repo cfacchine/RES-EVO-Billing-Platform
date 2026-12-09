@@ -2493,7 +2493,8 @@ function renderTracker(){
   var rows=DATA.rows.filter(function(x){ if(fu&&x.unit!==fu)return false; if(fpd&&x.paid!==fpd)return false; if(fg&&x.signed!==fg)return false; if(fp&&x.poAssigned!==fp)return false;
     if(q){ var hay=(x.inv+" "+x.poReq+" "+x.location+" "+x.operator).toLowerCase(); if(hay.indexOf(q)<0)return false; } return true; }).sort(function(a,b){return new Date(b.date)-new Date(a.date);});
   var ynSel=function(id,field,val){ return '<select class="tr-sel" onchange="editRow('+id+',\''+field+'\',this.value)"><option '+(val==="Yes"?"selected":"")+'>Yes</option><option '+(val!=="Yes"?"selected":"")+'>No</option></select>'; };
-  document.getElementById("trackBody").innerHTML=rows.map(function(x){ var op=trackOpen[x.id];
+  var voidHtml=voidRowsHtml(q,fu);                                                    // Show voided: voided block goes first (2026-12-09)
+  var liveHtml=rows.map(function(x){ var op=trackOpen[x.id];
     var star=starBtn(x);
     var main='<tr class="'+(op?"open ":"")+(x.paid==="Yes"?"paid-row":"")+dcls(x)+'">'
     +'<td style="cursor:pointer;text-align:center" onclick="toggleTrack('+x.id+')" title="Show details"><span class="chev">▶</span></td>'
@@ -2503,12 +2504,14 @@ function renderTracker(){
     +'<td>'+ynSel(x.id,"paid",x.paid)+'</td><td>'+ynSel(x.id,"signed",x.signed)+'</td><td>'+ynSel(x.id,"poAssigned",x.poAssigned)+'</td><td>'+ynSel(x.id,"reminder",x.reminderSent)+'</td>'
     +'<td style="white-space:nowrap"><span class="saved-flash" id="flash-'+x.id+'" title="Saved">✓</span> <button title="Void this entry" aria-label="Void this entry" onclick="deleteEntry('+x.id+')" style="background:none;border:0;cursor:pointer;color:#b42318;padding:4px;vertical-align:middle;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg></button></td></tr>';
     return op ? main+'<tr class="expand"><td colspan="16">'+expInner(x, btnOpen(x.id)+btnRem(x.id))+'</td></tr>' : main;
-  }).join("")
-    + voidRowsHtml(q,fu)
-    ||'<tr><td colspan="16" style="text-align:center;color:var(--muted);padding:26px">No matching rows.</td></tr>';
+  }).join("");
+  document.getElementById("trackBody").innerHTML = voidHtml
+    + (voidHtml && liveHtml ? '<tr class="live-head"><td colspan="16" style="padding:12px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--muted);border-top:2px solid rgba(180,35,24,.25)">LIVE ENTRIES</td></tr>' : '')
+    + liveHtml
+    || '<tr><td colspan="16" style="text-align:center;color:var(--muted);padding:26px">No matching rows.</td></tr>';
   var vn=document.getElementById("tVoidN"); if(vn) vn.textContent=Array.isArray(DATA.voided)&&DATA.voided.length?"("+DATA.voided.length+")":"";
 }
-/* Show voided (2026-12-09): Void rows from the sheet, read-only, after the live rows. They never enter DATA.rows,
+/* Show voided (2026-12-09): Void rows from the sheet, read-only, at the top of the table when checked. They never enter DATA.rows,
    so totals, the Pipeline, Collections and the dashboard are untouched. Choice is remembered on this browser. */
 var SHOW_VOID=(function(){ try{ return localStorage.getItem("revo-showvoid")==="1"; }catch(e){ return false; } })();
 function setShowVoid(on){ SHOW_VOID=!!on; try{ localStorage.setItem("revo-showvoid",on?"1":"0"); }catch(e){}
