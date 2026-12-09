@@ -99,6 +99,7 @@ function load(tabs,props){
   ok(res.rows.length===1 && res.rows[0].poReq==='EWS-POR-000061','summary rows still leave Void rows out');
   ok(Array.isArray(res.voided) && res.voided.length===1 && res.voided[0].poReq==='EWS-POR-000059','summary returns Void rows in a separate "voided" list');
   ok(/void/i.test(res.voided[0].invoiceStatus) && res.voided[0]._row===2,'voided record keeps its status and sheet row');
+  ok(/^VOID 2026-12-09/.test(res.voided[0].voidNote) && !res.rows[0].voidNote,'voided record carries the VOID note line; live rows don\'t');
   ok(String(sh._data[1][4])==='Void','reading the summary never changes a Void row');
 }
 /* ---------- C5 ---------- */

@@ -1,7 +1,7 @@
 /* ==== VERSION 2026.10.16-1 · built 2026-10-16 · linkDriveFiles keeps a row's current link while that file is still on Drive, otherwise picks the NEWEST copy (it used to pick A→Z = the oldest date, which swapped POR-32/35/37/38 back to stale PO Requests); saving a document now really replaces the earlier copy (the old-copy search used the 6-digit POR # and missed the 5-digit file names, so superseded copies piled up); 0 · Inbox reads underscore names like "signed Invoice_500495.pdf"; reminder header line only shown past the original request; autopilot reminder drafts use the ONE reminder template (same as the site's Reminder button: plain text, "*** PLEASE SIGN AND RETURN ***", "{d} days outstanding" line, Chad's signature; no PAST DUE wording, no HTML banner); Gmail auto-file labels use the Billing labels (filed → Billing/History, needs review → Billing/Customer Replies) and PO Request drafts + sent get Billing/PO Requests; a customer reply whose PDF doesn't read as our invoice but whose subject / file name names a tracker invoice goes to review instead of being skipped (51334 signed return); Morgan's AP submission emails (to accountspayableEWS, cc Chad, invoice # + PO #) auto-mark Signed invoices Paid; a PDF named/laid out as a customer PO is judged as a PO even if it quotes our invoice #, and an unknown PO says 'not on the tracker'; emails the old subject-only scanner filed are re-verified; a customer's reply to our 'SIGN, DATE, and REPLY ALL' email counts as a signed return; summary sends PO Request + Invoice PDFs separately; 6-digit invoice #s (510078) recognised; 0 · Inbox opens each PDF before filing it as a customer PO / signed invoice (POR-37 fix); Gmail auto-file opens + verifies each PDF before filing (customer POs, signed invoices); Mark PO received works on rows with no invoice # ==== */
 /*  ↑ Compare this line with the top of the file on GitHub before you paste/deploy. If they differ, you have an
     old copy. Anyone changing this file: bump CODE_VERSION + CODE_BUILT below AND this line (YYYY.MM.DD-n). */
-var CODE_VERSION='2026.12.09-1', CODE_BUILT='2026-12-09';
+var CODE_VERSION='2026.12.09-2', CODE_BUILT='2026-12-09';
 function whatVersion(){ var v='EWS_Billing_WebApp.gs version '+CODE_VERSION+' (built '+CODE_BUILT+')'; Logger.log(v); return v; }   // Run ▸ whatVersion
 
 /*************************************************************************************************
@@ -378,6 +378,7 @@ function summaryRow_(v,ci,name,rowNum,dd,allowVoid){ dd=dd||{};
         lastContact:String(g_(v,ci.lastContact)||''),
         invThread:String(g_(v,ci.invThread)||''), remindersSent:countVal_(g_(v,ci.remindersSent)),
         lastReminder:(dd.lastReminder||(ci.lastReminder>=0?isoDay_(g_(v,ci.lastReminder)):'')), reminderDraft:(dd.reminderDraft||(ci.reminderDraft>=0?isoDay_(g_(v,ci.reminderDraft)):'')),
+        voidNote:(isVoid_(status)?String(g_(v,ci.notes)||'').split('\n')[0]:''),                // Show voided: the dated "VOID … — reason" line from the Notes column
         stage:String(g_(v,ci.stage)||''), stageSince:(dd.stageSince||(ci.stageSince>=0?isoDay_(g_(v,ci.stageSince)):'')),   // display value: raw Date reads back a day early
         _tab:name, _row:rowNum };
 }
