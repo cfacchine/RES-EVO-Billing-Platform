@@ -225,6 +225,7 @@ table.data tbody tr.is-draft>td,table.data tbody tr.is-draft:hover>td{background
 .pipe-rem.draft{color:#8a5100;font-weight:600;background:color-mix(in srgb,#f0a020 11%,transparent);border-color:color-mix(in srgb,#d98a00 45%,transparent)}
 .pipe-rem .rd{font-weight:800;padding:0 4px;border-radius:4px;white-space:nowrap} .pipe-rem .rd.ok{background:var(--card)} .pipe-rem .rd.warn{color:#9a5b00;background:color-mix(in srgb,#f0a020 20%,transparent)} .pipe-rem .rd.late{color:#c5221f;background:color-mix(in srgb,#d93025 13%,transparent)}
 .pipe-days.unsent .pd-n{font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;padding-top:1px}
+.pipe-days.checking{color:#1a56b0;background:color-mix(in srgb,#1a73e8 9%,transparent);border-color:color-mix(in srgb,#1a73e8 38%,transparent)} .pipe-days.checking{padding:2px 4px 3px} .pipe-days.checking .pd-n{font-size:8.5px;letter-spacing:.02em} .pipe-card:has(.pipe-days.checking) .pipe-acts{padding-right:56px} @media(min-width:901px) and (max-width:1160px){.pipe-card:has(.pipe-days.checking){padding-bottom:40px}}
 .pipe-paidm{padding:2px 2px 4px}
 .pipe-paidm .pm-row{display:grid;grid-template-columns:auto 1fr auto;column-gap:6px;font-size:11.5px;padding:5px 2px;border-bottom:1px dashed var(--line-2)}
 .pipe-paidm .pm-inv{font-weight:700;font-variant-numeric:tabular-nums} .pipe-paidm .pm-who{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pipe-paidm .pm-amt{font-weight:700;text-align:right;font-variant-numeric:tabular-nums} .pipe-paidm .pm-d{grid-column:1 / -1;font-size:10.5px;color:var(--muted-2)}
@@ -760,7 +761,8 @@ const SAMPLE = [
   ["50426","2026-02-26",6050.00,"Yes","","No","","EQT - Teamwork - Rig Down - Fleet # 13"]
 ];
 const COLS = ["inv","date","amount","signed","poReq","poAssigned","reminderSent","notes","paid","po","invoiceStatus","lineItems","unit","operator","location","disc","fleet","contactName","contactEmail","contactPhone","paidDate","sentDate","pdfUrl","poPdf","sgnPdf","start","end","draft","poReqPdf","invPdf","stage","stageSince","lastContact","invThread","lastReminder","remindersSent","reminderDraft"];
-const TODAY = (function(){ var d=new Date(); d.setHours(0,0,0,0); return d; })();   // live "today" (local midnight): Days Outstanding = today − Invoice Date (from the Billing Tracker)
+function midnight_(){ var d=new Date(); d.setHours(0,0,0,0); return d; }
+let TODAY = midnight_();   // live "today" (local midnight): Days Outstanding = today − Invoice Date (from the Billing Tracker)
 const REMIND_DAYS = 7;   // remind on invoices still open this many days after being sent for signature
 let DATA = { rows: [], voided: null };   // voided: Void rows from the sheet (Billing Tracker › Show voided only); null = backend doesn't send them yet
 let LIVE = false;
@@ -811,6 +813,7 @@ function needsPO(x){ return !isPaid(x) && x.poAssigned!=="Yes"; }
 var _retryT=null, _failN=0, _loading=false;
 function scheduleRetry(){ if(_retryT) clearTimeout(_retryT); var wait=_failN<4?8000:20000; _retryT=setTimeout(function(){ loadData(false); }, wait); }
 function ingestRows(rows){
+  TODAY=midnight_();                                     // a page left open overnight counts from the new day (2026-12-29)
   LIVE_PAID = !!(rows.length && Object.prototype.hasOwnProperty.call(rows[0],"paid"));
   DATA.rows=toRows(rows.map(function(r){return COLS.map(function(c){return r[c];});}));
   DATA.rows.forEach(function(o,i){ o._row=rows[i]._row; o._tab=rows[i]._tab; });   // sheet position → lets a save patch just its row (#8)
@@ -848,8 +851,8 @@ async function loadData(manual){
       if(j&&j.rows){ ingestRows(j.rows);
         DATA.voided=Array.isArray(j.voided)?j.voided:null;                                   // 2026-12-09: Show voided
         try{ localStorage.setItem("revo-sum", JSON.stringify({t:Date.now(), rows:j.rows, voided:DATA.voided})); }catch(e){}   // #4: keep a copy for an instant next open
-        LIVE=true; _failN=0; setStatus("is-live","Live · sheet"); demoOff(); renderAll(); _loading=false;   // paint the sheet immediately — don't block the dashboard on the config fetches
-        loadLiveConfig().then(function(){ renderAll(); });   // rates / directory / operator+disc lists / CC lists load in parallel in the background, then one refresh
+        LIVE=true; _failN=0; markPulled_(j); setStatus("is-live","Live · sheet"); demoOff(); renderAll(); _loading=false;   // paint the sheet immediately — don't block the dashboard on the config fetches
+        quietNext_(); loadLiveConfig().then(function(){ renderAll(); });   // rates / directory / operator+disc lists / CC lists load in parallel in the background, then one refresh
         if(manual) toast("Refreshed from the live sheet"); return; }
       throw 0;
     }catch(e){
@@ -863,6 +866,52 @@ async function loadData(manual){
   }
   LIVE=false; demoOff(); setStatus("is-warn","Not connected to sheet");   // no web app URL configured
   if(!DATA.rows.length) renderAll();
+}
+/* ---- Pull the sheet again when you come back to the page (Chad, 2026-12-29) ----
+   The page used to load once and keep that copy until Refresh, so an invoice emailed after that still read "not sent".
+   Now coming back to the tab or window re-reads the sheet if this copy is over a minute old, and every 5 minutes while a
+   card says "checking". It never repaints over work in progress: an open popup, a note being typed, a drag, or a save,
+   Generate or Email that is still running. In those cases it waits and tries again. The two builders are never repainted. */
+var QUIET={ STALE_MS:60000, RETRY_MS:15000, CHECKING_MS:300000, HOLD_MAX_MS:180000, TOUCH_MS:20000 };
+var _pulledAt=0, _pulledSig="", _holds={}, _holdSeq=0, _lastTouch=0, _quietT=null, _quietOn=false;
+function rowsSig_(j){ return JSON.stringify([j.rows,j.voided||null]); }
+function markPulled_(j){ _pulledAt=Date.now(); _pulledSig=rowsSig_(j);
+  var el=document.getElementById("dataStatus"); if(el) el.title="Billing sheet last read at "+new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}); }
+function holdRefresh_(fn){ return async function(){ var k=++_holdSeq; _holds[k]=Date.now(); try{ return await fn.apply(this,arguments); } finally{ delete _holds[k]; } }; }
+function quietBlocked_(){
+  if(Object.keys(_holds).some(function(k){ return Date.now()-_holds[k]<QUIET.HOLD_MAX_MS; })) return "saving";   // a hold older than 3 min is a closed Google popup, not work
+  if(_pipeDrag) return "drag";
+  if(document.querySelector(".modal.open")) return "popup";
+  if(Object.keys(noteOpen).some(function(id){ var i=document.getElementById("pnote-"+id); return noteOpen[id]&&i&&i.value.trim(); })) return "note";
+  var a=document.activeElement;
+  if(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&a.closest("#pipeCols,#trackBody,#chaseTbl")&&Date.now()-_lastTouch<QUIET.TOUCH_MS) return "typing";
+  return ""; }
+/* Open cards and rows are remembered by position, so follow each job to its new position. */
+function quietIngest_(rows){
+  var key=function(r){ return (r._tab||"")+"|"+(String(r.poReq||"").trim()||String(r.inv||"").trim()); }, was={}, now={};
+  DATA.rows.forEach(function(r){ was[r.id]=key(r); }); ingestRows(rows); DATA.rows.forEach(function(r){ now[key(r)]=r.id; });
+  [naOpen,trackOpen,pipeOpen,chaseOpen,noteOpen].forEach(function(m){ var keep=Object.keys(m).filter(function(id){ return m[id]; }).map(function(id){ return now[was[id]]; });
+    Object.keys(m).forEach(function(id){ delete m[id]; }); keep.forEach(function(id){ if(id!=null) m[id]=true; }); }); }
+function quietLater_(ms){ if(_quietT) clearTimeout(_quietT); _quietT=setTimeout(function(){ _quietT=null; quietRefresh(true); }, ms); }
+function quietNext_(){ if(_quietT){ clearTimeout(_quietT); _quietT=null; } if((DATA.rows||[]).some(mailChecking_)) quietLater_(QUIET.CHECKING_MS); }
+async function quietRefresh(due){
+  if(document.hidden || !LIVE || !_pulledAt || _loading || _quietOn || !CONFIG.EXEC_URL) return;
+  if(!due && Date.now()-_pulledAt<QUIET.STALE_MS && TODAY.getTime()===midnight_().getTime()) return;
+  if(!sessionOk()){ setStatus("is-warn","Sign-in expired · reload to sign in"); return; }
+  if(quietBlocked_()){ quietLater_(QUIET.RETRY_MS); return; }
+  _quietOn=true; var seq=_holdSeq;
+  try{
+    var j=await execGet("action=summary"); if(!(j&&j.rows)) throw 0;
+    if(_loading) return;                                                          // a full Refresh started meanwhile and wins
+    if(seq!==_holdSeq || quietBlocked_()){ quietLater_(QUIET.RETRY_MS); return; }  // something was saved or opened while this copy was on its way
+    var same=rowsSig_(j)===_pulledSig && TODAY.getTime()===midnight_().getTime();
+    markPulled_(j); setStatus("is-live","Live · sheet");
+    if(!same){ quietIngest_(j.rows); DATA.voided=Array.isArray(j.voided)?j.voided:null;
+      try{ localStorage.setItem("revo-sum", JSON.stringify({t:Date.now(), rows:j.rows, voided:DATA.voided})); }catch(e){}
+      hydrateRecords(); buildPeriod(); buildOperFilter(); renderDash(); renderTracker(); }
+    quietNext_();
+  }catch(e){ if(!(e&&e.auth)){ setStatus("is-warn","Can’t reach sheet · retrying…"); quietLater_(QUIET.RETRY_MS*2); } }
+  finally{ _quietOn=false; }
 }
 async function loadLiveConfig(){
   var base=CONFIG.EXEC_URL;
@@ -1623,8 +1672,12 @@ var MONTH_NAMES=["January","February","March","April","May","June","July","Augus
 function stageDays(x){ return Math.max(0,Math.round((TODAY-stageSince(x).d)/86400000)); }
 function slaLevel(stage,n){ var t=PIPE_SLA[stage]; if(!t) return ""; return n>=t[1]?"late":(n>=t[0]?"warn":"ok"); }
 function mdy(d){ return (d.getMonth()+1)+"/"+d.getDate()+"/"+String(d.getFullYear()).slice(2); }
+/* Invoiced today with no sent date yet: the hourly Sent-mail check may not have reached it, so the card says "checking", not "not sent" (2026-12-29). */
+function mailChecking_(x){ return pipeStage(x)==="invoiced" && !dayNum(x.sentDate) && stageSince(x).d.getTime()>=TODAY.getTime(); }
 function stageDaysBadge(x,label,stage){
-  if(stage==="invoiced" && !dayNum(x.sentDate)) return '<span class="pipe-days unsent" title="Not emailed yet. The count starts the day the invoice email goes out (your Sent mail is checked hourly)."><span class="pd-l">not</span><span class="pd-n">sent</span></span>';
+  if(stage==="invoiced" && !dayNum(x.sentDate)) return mailChecking_(x)
+    ? '<span class="pipe-days unsent checking" title="Your Sent mail is checked once an hour. This turns into a day count after the check finds the invoice email."><span class="pd-l">sent?</span><span class="pd-n">checking</span></span>'
+    : '<span class="pipe-days unsent" title="The hourly check hasn’t found this invoice in your Sent mail. If you just emailed it, this updates within the hour."><span class="pd-l">not</span><span class="pd-n">sent</span></span>';
   var s=stageSince(x), n=Math.max(0,Math.round((TODAY-s.d)/86400000)), lv=slaLevel(stage,n), t=PIPE_SLA[stage];
   var tip=(s.sent?n+" day"+(n===1?"":"s")+" since the invoice email went out ("+mdy(s.d)+")":n+" day"+(n===1?"":"s")+" in "+label+" (since "+mdy(s.d)+(s.est?", estimated from the row's dates":"")+")")+(t?" · target under "+t[0]+" days, overdue at "+t[1]:"");
   return '<span class="pipe-days'+(lv?" lvl-"+lv:"")+(s.est?" est":"")+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'"><span class="pd-l">days</span><span class="pd-n">'+n+'</span></span>'; }
@@ -1698,7 +1751,7 @@ function reminderLineHtml(x,stage){
   var dr=dayNum(x.reminderDraft);
   if(dr) return '<div class="pipe-rem draft" title="Made '+mdy(dr)+' in the original invoice thread. Send it from Gmail ▸ Drafts; the count resets when it goes out.">✉ Reminder draft waiting in Gmail since '+md(dr)+'</div>';
   if(stage==="invoiced"){
-    var s=dayNum(x.sentDate); if(!s) return '<div class="pipe-rem muted">✉ Not emailed yet · reminders start once the invoice email goes out</div>';
+    var s=dayNum(x.sentDate); if(!s) return '<div class="pipe-rem muted">'+(mailChecking_(x)?'✉ Checking your Sent mail hourly · reminders start once the invoice email goes out':'✉ Not found in your Sent mail · reminders start once the invoice email goes out')+'</div>';
     var n=daysSince(s), left=PIPE_REMIND.first-n;
     if(left<=0) return '<div class="pipe-rem due" title="'+n+' days since the invoice email went out. The 1st reminder is sent automatically (weekdays only), as a reply in that email thread.">🔔 1st reminder goes out '+nextSend7am()+'</div>';
     var due=weekdayOn(addDays(s,PIPE_REMIND.first)), wait=Math.round((due-TODAY)/86400000);
@@ -2713,7 +2766,12 @@ gateInit();
 loadData();
 /* keep trying to reach the sheet when the network comes back or the tab is refocused */
 window.addEventListener("online", function(){ if(!LIVE) loadData(false); });
-document.addEventListener("visibilitychange", function(){ if(!LIVE && !document.hidden) loadData(false); });
+document.addEventListener("visibilitychange", function(){ if(document.hidden) return; if(!LIVE) loadData(false); else quietRefresh(false); });
+/* 2026-12-29: also when the window gets focus back (Gmail in another window), and hold off while one of these is still running */
+window.addEventListener("focus", function(){ quietRefresh(false); });
+["pointerdown","keydown"].forEach(function(ev){ document.addEventListener(ev,function(){ _lastTouch=Date.now(); },true); });
+postToSheet=holdRefresh_(postToSheet); saveBuilder=holdRefresh_(saveBuilder); generate=holdRefresh_(generate); emailDraft=holdRefresh_(emailDraft);
+poReceivedBuild=holdRefresh_(poReceivedBuild); remindThread=holdRefresh_(remindThread); reminder=holdRefresh_(reminder);
 </script>
 </body>
 </html>
